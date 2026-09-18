@@ -1,5 +1,6 @@
 # app/schemas/admin_schemas.py
 from pydantic import BaseModel
+from typing import Optional
 
 class CategoryCreate(BaseModel):
     name: str
@@ -10,3 +11,7 @@ class PriorityCreate(BaseModel):
     category_id: int
     prioridad: int
     max_tickets_simultaneos: int = 2
+
+class TicketStatusUpdate(BaseModel):
+    status: str # Puede ser: "En proceso", "En espera", "Solucionado"
+    motivo_espera: Optional[str] = None

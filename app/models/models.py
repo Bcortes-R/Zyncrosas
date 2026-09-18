@@ -62,6 +62,7 @@ class Ticket(Base):
     assigned_agent_id = Column(Integer, ForeignKey('users.id'), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     description = Column(String, nullable=False)
+    contact_phone = Column(String(50), nullable=True) # NUEVO: Para saber a quién notificar
     status = Column(String(50), default="open") 
     
     tenant = relationship("Tenant", back_populates="tickets")

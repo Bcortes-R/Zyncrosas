@@ -136,6 +136,7 @@ async def receive_message(
                             assigned_agent_id=agente_asignado,
                             title=titulo_ticket,
                             description=texto_recibido,
+                            contact_phone=numero_usuario,
                             status="open"
                         )
                         db.add(nuevo_ticket)
