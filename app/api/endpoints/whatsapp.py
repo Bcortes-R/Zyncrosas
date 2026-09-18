@@ -5,7 +5,6 @@ import requests
 import os
 
 from app.core.database import get_db
-# Agregamos la importación de User para poder consultar el nombre del agente
 from app.models.models import Ticket, Tenant, User
 from app.services.assignment import asignar_ticket_automaticamente
 from app.api.dependencies import get_current_tenant
@@ -59,10 +58,14 @@ async def receive_message(
         entry = body.get("entry", [])[0]
         changes = entry.get("changes", [])[0]
         value = changes.get("value", {})
-        messages = value.get("messages", [])
-
-        if messages:
+        
+        # --- 1. VALIDACIÓN DEL TIPO DE MENSAJE (LA CORRECCIÓN) ---
+        # Solo procesamos si Meta nos envió un mensaje real ("messages")
+        if "messages" in value:
+            messages = value["messages"]
             mensaje_info = messages[0]
+            
+            # Solo procesamos si el mensaje recibido es de texto
             if mensaje_info.get("type") == "text":
                 numero_usuario = mensaje_info["from"]
                 texto_recibido = mensaje_info["text"]["body"].lower().strip()
@@ -160,8 +163,17 @@ async def receive_message(
                     # Limpiamos la memoria para reiniciar el ciclo
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
 
+            # Retornamos un estado positivo para que Meta sepa que recibimos el mensaje real
+            return {"status": "success", "message": "Mensaje de usuario procesado"}
+        
+        # --- 2. MANEJO DE ACUSES DE RECIBO DE META ---
+        # Si la petición incluye "statuses" en lugar de "messages", la ignoramos pacíficamente
+        elif "statuses" in value:
+            return {"status": "success", "message": "Estado de entrega de Meta ignorado pacíficamente"}
+            
+        return {"status": "ignored"}
+
     except Exception as e:
         db.rollback()
         print(f"Error procesando el mensaje: {e}")
-        
-    return {"status": "success"}
+        return {"status": "error"}
