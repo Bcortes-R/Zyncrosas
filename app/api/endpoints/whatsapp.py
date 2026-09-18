@@ -16,18 +16,30 @@ sesiones_whatsapp = {}
 def enviar_mensaje_whatsapp(numero_destino, texto):
     token = os.getenv("WHATSAPP_TOKEN")
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
+    
     url = f"https://graph.facebook.com/v20.0/{phone_number_id}/messages"
+    
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"
     }
+    
     data = {
         "messaging_product": "whatsapp",
         "to": numero_destino,
         "type": "text",
         "text": {"body": texto}
     }
-    requests.post(url, headers=headers, json=data)
+    
+    # FLUSH=TRUE obliga a Docker a imprimir esto de forma inmediata
+    print(f"🚀 Intentando enviar respuesta a: {numero_destino}", flush=True)
+    print(f"🔑 ID Teléfono usado: {phone_number_id}", flush=True)
+    
+    try:
+        respuesta_meta = requests.post(url, headers=headers, json=data)
+        print(f"🛑 RESPUESTA META: {respuesta_meta.status_code} - {respuesta_meta.text}", flush=True)
+    except Exception as e:
+        print(f"❌ ERROR CRÍTICO DE CONEXIÓN: {e}", flush=True)
 
 @router.get("/webhook")
 async def verify_webhook(request: Request):
