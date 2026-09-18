@@ -89,32 +89,32 @@ async def receive_message(
 
                 if estado_actual == "MENU_PRINCIPAL":
                     if texto_recibido == "1":
-                        respuesta = "🎓 *Soporte Phidias*\nPor favor envía tu código de estudiante o número de documento."
+                        respuesta = "🎓 *Soporte Phidias*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_PHIDIAS"
                     elif texto_recibido == "2":
-                        respuesta = "🌐 *Soporte de Red*\nIndícanos el número de salón para revisar el switch o el firewall."
+                        respuesta = "🌐 *Falla de internet*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_RED"
                     elif texto_recibido == "3":
-                        respuesta = "📅 *Reserva de Citas*\nPuedes ingresar directamente a nuestro portal: opreservas.liceodecolombia.edu.co\n(Escribe 'Hola' para volver al menú)"
+                        respuesta = "📅 *Soporte Cuenta Microsoft*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                     elif texto_recibido == "4":
-                        respuesta = "👨‍💻 *Soporte Técnico General*\nDescribe brevemente tu problema y un agente te contactará."
+                        respuesta = "👨‍💻 *Proyección*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_SOPORTE"
                     elif texto_recibido == "5":
-                        respuesta = "🖥️ *Mantenimiento de Equipos*\nDescribe la falla física del equipo o hardware."
+                        respuesta = "🖥️ *Equipo PC dañado*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_EQUIPOS"
                     elif texto_recibido == "6":
-                        respuesta = "🔐 *Accesos y Correos*\nIndica el correo o usuario que requiere desbloqueo o cambio de clave."
+                        respuesta = "🔐 *Sonido*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_CORREOS"
                     else:
                         respuesta = (
                             "¡Hola! Soy *Zyncro HelpDesk* 🦊, tu asistente virtual.\n\n"
                             "¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
-                            "1️⃣ Problemas con la plataforma Phidias\n"
-                            "2️⃣ Falla de internet o red en el salón\n"
-                            "3️⃣ Sistema de reserva de citas\n"
-                            "4️⃣ Hablar con soporte técnico general\n"
-                            "5️⃣ Mantenimiento de Equipos y Hardware\n"
-                            "6️⃣ Accesos, correos y desbloqueos"
+                            "1️⃣ Soporte Phidias\n"
+                            "2️⃣ Falla de internet\n"
+                            "3️⃣ Soporte Cuenta Microsoft (OneDrive, Office, Teams)\n"
+                            "4️⃣ Proyección (VideoBeam - Cable HDMI - TV)\n"
+                            "5️⃣ Equipo PC dañado\n"
+                            "6️⃣ Sonido"
                         )
                     # Pasamos el ID del mensaje original para enrutar correctamente
                     enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
