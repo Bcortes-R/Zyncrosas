@@ -13,10 +13,9 @@ router = APIRouter()
 VERIFY_TOKEN = "zyncro_lcb_2026"
 sesiones_whatsapp = {}
 
-def enviar_mensaje_whatsapp(numero_destino, texto):
+def enviar_mensaje_whatsapp(numero_destino, texto, mensaje_id_reply=None):
     token = os.getenv("WHATSAPP_TOKEN")
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
-    
     url = f"https://graph.facebook.com/v20.0/{phone_number_id}/messages"
     
     headers = {
@@ -26,20 +25,22 @@ def enviar_mensaje_whatsapp(numero_destino, texto):
     
     data = {
         "messaging_product": "whatsapp",
+        "recipient_type": "individual",
         "to": numero_destino,
         "type": "text",
         "text": {"body": texto}
     }
     
-    # FLUSH=TRUE obliga a Docker a imprimir esto de forma inmediata
-    print(f"🚀 Intentando enviar respuesta a: {numero_destino}", flush=True)
-    print(f"🔑 ID Teléfono usado: {phone_number_id}", flush=True)
-    
+    # LA LLAVE MAESTRA: Vincular la respuesta al mensaje original del usuario
+    if mensaje_id_reply:
+        data["context"] = {"message_id": mensaje_id_reply}
+        
+    print(f"🚀 Enviando a {numero_destino}", flush=True)
     try:
         respuesta_meta = requests.post(url, headers=headers, json=data)
-        print(f"🛑 RESPUESTA META: {respuesta_meta.status_code} - {respuesta_meta.text}", flush=True)
+        print(f"🛑 META HTTP {respuesta_meta.status_code}: {respuesta_meta.text}", flush=True)
     except Exception as e:
-        print(f"❌ ERROR CRÍTICO DE CONEXIÓN: {e}", flush=True)
+        print(f"❌ ERROR: {e}", flush=True)
 
 @router.get("/webhook")
 async def verify_webhook(request: Request):
@@ -57,8 +58,6 @@ async def receive_message(
     current_tenant: Tenant = Depends(get_current_tenant)
 ):
     body = await request.json()
-    
-    # DIAGNÓSTICO PROFUNDO: Ver exactamente qué envía Meta en vivo
     print(f"🤖 RAW WEBHOOK META: {json.dumps(body)}")
 
     try:
@@ -71,14 +70,16 @@ async def receive_message(
             mensaje_info = messages[0]
             
             if mensaje_info.get("type") == "text":
-                # EXTRACCIÓN SEGURA 100% A PRUEBA DE FALLOS
-                numero_usuario = mensaje_info.get("from")
+                # Capturamos el ID del mensaje para poder responderle a cuentas anónimas
+                id_mensaje_entrante = mensaje_info.get("id")
                 
-                # Si Meta usa el formato de ID encriptado (from_user_id), lo capturamos
+                contactos = value.get("contacts", [{}])
+                wa_id = contactos[0].get("wa_id")
+                numero_usuario = wa_id or mensaje_info.get("from")
+                
                 if not numero_usuario:
                     numero_usuario = mensaje_info.get("from_user_id")
                 
-                # Si definitivamente es un mensaje fantasma, lo abortamos
                 if not numero_usuario:
                     return {"status": "ignored", "reason": "No sender ID found"}
 
@@ -86,7 +87,6 @@ async def receive_message(
                 estado_actual = sesiones_whatsapp.get(numero_usuario, "MENU_PRINCIPAL")
                 tenant_id_real = current_tenant.id
 
-                # --- LÓGICA DE MENÚ Y TICKETS ---
                 if estado_actual == "MENU_PRINCIPAL":
                     if texto_recibido == "1":
                         respuesta = "🎓 *Soporte Phidias*\nPor favor envía tu código de estudiante o número de documento."
@@ -116,7 +116,8 @@ async def receive_message(
                             "5️⃣ Mantenimiento de Equipos y Hardware\n"
                             "6️⃣ Accesos, correos y desbloqueos"
                         )
-                    enviar_mensaje_whatsapp(numero_usuario, respuesta)
+                    # Pasamos el ID del mensaje original para enrutar correctamente
+                    enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
 
                 else:
                     categoria_id = None
@@ -153,15 +154,15 @@ async def receive_message(
                         db.commit()
                         
                         mensaje_recepcion = f"✅ Hemos registrado tu reporte de {titulo_ticket}.\n\nEl ticket será gestionado en breve por un agente de Sistemas."
-                        enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion)
+                        enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion, id_mensaje_entrante)
 
                         if agente_asignado:
                             agente = db.query(User).filter(User.id == agente_asignado).first()
                             nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
                             mensaje_asignacion = f"👤 El ticket fue asignado a la persona {nombre_agente}."
-                            enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion)
+                            enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion, id_mensaje_entrante)
                         else:
-                            enviar_mensaje_whatsapp(numero_usuario, "⏳ Tu ticket está en cola. Un agente será asignado pronto.")
+                            enviar_mensaje_whatsapp(numero_usuario, "⏳ Tu ticket está en cola. Un agente será asignado pronto.", id_mensaje_entrante)
 
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
 
@@ -174,5 +175,5 @@ async def receive_message(
 
     except Exception as e:
         db.rollback()
-        print(f"Error procesando el mensaje: {e}")
+        print(f"Error procesando el mensaje: {e}", flush=True)
         return {"status": "error"}
