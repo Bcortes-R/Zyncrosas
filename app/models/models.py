@@ -24,6 +24,7 @@ class User(Base):
     __tablename__ = 'users'
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey('tenants.id'), nullable=False, index=True)
+    name = Column(String(100), nullable=True) # NUEVO: Nombre del agente
     email = Column(String(150), nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     role = Column(String(50), default="client") 

@@ -2,9 +2,11 @@ from fastapi import APIRouter, Request, Response, Depends
 from sqlalchemy.orm import Session
 import json
 import requests
+import os
 
 from app.core.database import get_db
-from app.models.models import Ticket, Tenant
+# Agregamos la importación de User para poder consultar el nombre del agente
+from app.models.models import Ticket, Tenant, User
 from app.services.assignment import asignar_ticket_automaticamente
 from app.api.dependencies import get_current_tenant
 
@@ -16,7 +18,6 @@ VERIFY_TOKEN = "zyncro_lcb_2026"
 sesiones_whatsapp = {}
 
 def enviar_mensaje_whatsapp(numero_destino, texto):
-    # Tus credenciales exactas (ID del colegio y Token del curl)
     token = os.getenv("WHATSAPP_TOKEN")
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
     url = f"https://graph.facebook.com/v20.0/{phone_number_id}/messages"
@@ -33,7 +34,6 @@ def enviar_mensaje_whatsapp(numero_destino, texto):
         "text": {"body": texto}
     }
     
-    # Micrófono para capturar la respuesta de Meta
     respuesta_meta = requests.post(url, headers=headers, json=data)
     print(f"Respuesta secreta de Meta: {respuesta_meta.text}")
 
@@ -70,26 +70,26 @@ async def receive_message(
                 estado_actual = sesiones_whatsapp.get(numero_usuario, "MENU_PRINCIPAL")
                 tenant_id_real = current_tenant.id
 
-                respuesta = ""
-
                 # --- ESTADO 1: MENÚ PRINCIPAL ---
                 if estado_actual == "MENU_PRINCIPAL":
                     if texto_recibido == "1":
                         respuesta = "🎓 *Soporte Phidias*\nPor favor envía tu código de estudiante o número de documento."
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_PHIDIAS"
-
                     elif texto_recibido == "2":
                         respuesta = "🌐 *Soporte de Red*\nIndícanos el número de salón para revisar el switch o el firewall."
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_RED"
-
                     elif texto_recibido == "3":
                         respuesta = "📅 *Reserva de Citas*\nPuedes ingresar directamente a nuestro portal: opreservas.liceodecolombia.edu.co\n(Escribe 'Hola' para volver al menú)"
                         # Aquí no hay ticket, solo información
-
                     elif texto_recibido == "4":
-                        respuesta = "👨‍💻 *Soporte Técnico*\nDescribe brevemente tu problema y un agente te contactará."
+                        respuesta = "👨‍💻 *Soporte Técnico General*\nDescribe brevemente tu problema y un agente te contactará."
                         sesiones_whatsapp[numero_usuario] = "ESPERANDO_SOPORTE"
-
+                    elif texto_recibido == "5":
+                        respuesta = "🖥️ *Mantenimiento de Equipos*\nDescribe la falla física del equipo o hardware."
+                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_EQUIPOS"
+                    elif texto_recibido == "6":
+                        respuesta = "🔐 *Accesos y Correos*\nIndica el correo o usuario que requiere desbloqueo o cambio de clave."
+                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_CORREOS"
                     else:
                         respuesta = (
                             "¡Hola! Soy *Zyncro HelpDesk* 🦊, tu asistente virtual.\n\n"
@@ -97,8 +97,13 @@ async def receive_message(
                             "1️⃣ Problemas con la plataforma Phidias\n"
                             "2️⃣ Falla de internet o red en el salón\n"
                             "3️⃣ Sistema de reserva de citas\n"
-                            "4️⃣ Hablar con soporte técnico"
+                            "4️⃣ Hablar con soporte técnico general\n"
+                            "5️⃣ Mantenimiento de Equipos y Hardware\n"
+                            "6️⃣ Accesos, correos y desbloqueos"
                         )
+                    
+                    # Enviamos el menú inmediatamente
+                    enviar_mensaje_whatsapp(numero_usuario, respuesta)
 
                 # --- ESTADO 2: RECIBIENDO DATOS Y CREANDO TICKETS ---
                 else:
@@ -108,19 +113,20 @@ async def receive_message(
                     if estado_actual == "ESPERANDO_PHIDIAS":
                         titulo_ticket = "Soporte Phidias"
                         categoria_id = 1
-                        respuesta = f"✅ ¡Listo! Hemos registrado el código '{texto_recibido}'. El equipo de sistemas lo revisará pronto."
-
                     elif estado_actual == "ESPERANDO_RED":
                         titulo_ticket = "Falla de Red/Internet"
                         categoria_id = 2
-                        respuesta = f"✅ Entendido. Hemos reportado la falla en el salón '{texto_recibido}'. Un técnico revisará la infraestructura."
-
                     elif estado_actual == "ESPERANDO_SOPORTE":
                         titulo_ticket = "Soporte Técnico General"
                         categoria_id = 4
-                        respuesta = "✅ Tu reporte ha sido enviado con éxito. Te contactaremos a la brevedad."
+                    elif estado_actual == "ESPERANDO_EQUIPOS":
+                        titulo_ticket = "Mantenimiento de Equipos"
+                        categoria_id = 5
+                    elif estado_actual == "ESPERANDO_CORREOS":
+                        titulo_ticket = "Accesos y Correos"
+                        categoria_id = 6
 
-                    # Inyectamos el ticket en la BD
+                    # Inyectamos el ticket en la BD y disparamos las notificaciones
                     if categoria_id:
                         agente_asignado = asignar_ticket_automaticamente(db, tenant_id_real, categoria_id)
 
@@ -134,13 +140,27 @@ async def receive_message(
                         )
                         db.add(nuevo_ticket)
                         db.commit()
-                        print(f"¡Ticket creado! Detalles: {titulo_ticket} - {texto_recibido}")
+                        
+                        # Disparador 1: Mensaje de gestión en breve
+                        mensaje_recepcion = f"✅ Hemos registrado tu reporte de {titulo_ticket}.\n\nEl ticket será gestionado en breve por un agente de Sistemas."
+                        enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion)
 
-                    # Limpiamos la memoria
+                        # Disparador 2: Mensaje de asignación
+                        if agente_asignado:
+                            agente = db.query(User).filter(User.id == agente_asignado).first()
+                            # Extraemos el nombre de la BD, o usamos la primera parte del correo como respaldo temporal
+                            nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
+                            
+                            mensaje_asignacion = f"👤 El ticket fue asignado a la persona {nombre_agente}."
+                            enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion)
+                        else:
+                            enviar_mensaje_whatsapp(numero_usuario, "⏳ Tu ticket está en cola. Un agente será asignado pronto.")
+
+                    # Limpiamos la memoria para reiniciar el ciclo
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
-
-                enviar_mensaje_whatsapp(numero_usuario, respuesta)
 
     except Exception as e:
         db.rollback()
         print(f"Error procesando el mensaje: {e}")
+        
+    return {"status": "success"}
