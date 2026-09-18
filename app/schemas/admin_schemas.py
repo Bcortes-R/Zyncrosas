@@ -1,0 +1,12 @@
+# app/schemas/admin_schemas.py
+from pydantic import BaseModel
+
+class CategoryCreate(BaseModel):
+    name: str
+    tenant_id: int
+
+class PriorityCreate(BaseModel):
+    agent_id: int
+    category_id: int
+    prioridad: int
+    max_tickets_simultaneos: int = 2

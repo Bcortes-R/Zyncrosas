@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:15
+    container_name: zyncro_db
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: zyncro_admin
+      POSTGRES_PASSWORD: Ruben1407****
+      POSTGRES_DB: zyncro_saas
+    volumes:
+      - /opt/usezyncro/db_data:/var/lib/postgresql/data
+    networks:
+      - web
+
+  api:
+    build: .
+    container_name: zyncro_api
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql://zyncro_admin:Ruben1407****@db:5432/zyncro_saas
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.zyncro-api.rule=Host(`lcb.usezyncro.com`)"
+      - "traefik.http.routers.zyncro-api.entrypoints=websecure"
+      - "traefik.http.routers.zyncro-api.tls.certresolver=myresolver"
+      - "traefik.http.services.zyncro-api.loadbalancer.server.port=8000"
+      - "traefik.docker.network=web"
+    networks:
+      - web
+    depends_on:
+      - db
+
+networks:
+  web:
+    external: true
