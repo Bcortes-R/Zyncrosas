@@ -74,9 +74,13 @@ async def receive_message(
                 # EXTRACCIÓN SEGURA 100% A PRUEBA DE FALLOS
                 numero_usuario = mensaje_info.get("from")
                 
-                # Si Meta envía un mensaje de texto fantasma sin número, lo abortamos pacíficamente
+                # Si Meta usa el formato de ID encriptado (from_user_id), lo capturamos
                 if not numero_usuario:
-                    return {"status": "ignored", "reason": "No from number"}
+                    numero_usuario = mensaje_info.get("from_user_id")
+                
+                # Si definitivamente es un mensaje fantasma, lo abortamos
+                if not numero_usuario:
+                    return {"status": "ignored", "reason": "No sender ID found"}
 
                 texto_recibido = mensaje_info.get("text", {}).get("body", "").lower().strip()
                 estado_actual = sesiones_whatsapp.get(numero_usuario, "MENU_PRINCIPAL")
