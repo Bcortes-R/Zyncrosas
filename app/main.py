@@ -1,10 +1,7 @@
 # app/main.py
 from fastapi import FastAPI
 from app.core.database import engine, Base
-from app.api.endpoints import tenants, whatsapp
-from app.api.endpoints import whatsapp, admin
-from app.api.endpoints import tenants, whatsapp, admin
-from app.api.endpoints import whatsapp, admin, tickets
+from app.api.endpoints import tenants, whatsapp, admin, tickets
 
 # Esto crea las tablas en PostgreSQL automáticamente
 Base.metadata.create_all(bind=engine) 
