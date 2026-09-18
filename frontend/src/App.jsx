@@ -1,27 +1,13 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, BarChart3, Info, Save, CheckCircle2 } from 'lucide-react';
+import { LayoutDashboard, Users, Settings, Info, Save, CheckCircle2, Trash2 } from 'lucide-react';
 
 const apiUrl = window.location.origin.includes('localhost') ? 'http://127.0.0.1:8000' : '';
 
-// --- 1. COMPONENTE: DASHBOARD PRINCIPAL (TICKETS EN TIEMPO REAL) ---
-function Dashboard() {
-  const [tickets, setTickets] = useState([]);
+// --- 1. COMPONENTE: DASHBOARD PRINCIPAL ---
+function Dashboard({ data, reloadData }) {
   const [localStatuses, setLocalStatuses] = useState({});
   const [modalData, setModalData] = useState(null);
-
-  // Polling: Consulta la BD cada 3 segundos sin recargar la página
-  useEffect(() => {
-    const fetchTickets = () => {
-      fetch(`${apiUrl}/api/admin/dashboard`)
-        .then(res => res.json())
-        .then(json => setTickets(json.tickets || []))
-        .catch(err => console.error("Error de conexión silencioso"));
-    };
-    fetchTickets(); // Carga inicial
-    const interval = setInterval(fetchTickets, 3000);
-    return () => clearInterval(interval);
-  }, []);
 
   const handleStatusSelect = (ticketId, newStatus) => {
     setLocalStatuses(prev => ({ ...prev, [ticketId]: newStatus }));
@@ -33,7 +19,7 @@ function Dashboard() {
 
     let payload = { status: nuevoEstado };
     if (nuevoEstado === 'En espera') {
-      const motivo = prompt("Ingrese el motivo de la pausa para notificar al usuario:");
+      const motivo = prompt("Ingrese el motivo de la pausa (El usuario lo recibirá por WhatsApp):");
       if (!motivo) return;
       payload.motivo_espera = motivo;
     }
@@ -50,17 +36,21 @@ function Dashboard() {
             delete next[ticket.id];
             return next;
         });
+        reloadData();
       }
     } catch (e) { alert("Error de red al guardar"); }
   };
 
-  // Lógica de dinamismo de estados según la regla de negocio
-  const getOpcionesEstado = (estadoActualBD) => {
-    if (estadoActualBD === 'open') return ['open', 'En proceso'];
-    if (estadoActualBD === 'En proceso') return ['En proceso', 'En espera', 'Solucionado'];
-    if (estadoActualBD === 'En espera') return ['En espera', 'En proceso'];
-    return [estadoActualBD]; // Si es Solucionado u otro, se bloquea
+  const getOpcionesEstado = (estadoActual) => {
+    if (estadoActual === 'open') return ['open', 'En proceso'];
+    if (estadoActual === 'En proceso') return ['En proceso', 'En espera', 'Solucionado'];
+    if (estadoActual === 'En espera') return ['En espera', 'En proceso'];
+    return [estadoActual];
   };
+
+  // Funciones para traducir IDs a Nombres reales
+  const getCategoriaName = (id) => data.categorias?.find(c => c.id === id)?.name || 'Sin Categoría';
+  const getAgenteName = (id) => data.agentes?.find(a => a.id === id)?.name || 'Agente Pendiente';
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8">
@@ -84,7 +74,7 @@ function Dashboard() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {tickets.map(ticket => {
+            {data.tickets.map(ticket => {
               const isSolucionado = ticket.status === 'Solucionado';
               const currentSelectValue = localStatuses[ticket.id] || ticket.status;
               const opcionesHabilitadas = getOpcionesEstado(ticket.status);
@@ -92,8 +82,10 @@ function Dashboard() {
               return (
                 <tr key={ticket.id} className={`transition-colors ${isSolucionado ? 'bg-slate-50/50 opacity-75' : 'hover:bg-slate-50/50'}`}>
                   <td className="p-4 text-sm font-medium text-slate-900">#{ticket.id}</td>
-                  <td className="p-4 text-sm text-slate-600">{ticket.category_id}</td>
-                  <td className="p-4 text-sm text-slate-600">{ticket.assigned_agent_id ? `Agente ${ticket.assigned_agent_id}` : 'Pendiente'}</td>
+                  
+                  {/* AQUÍ SE MUESTRAN LOS NOMBRES REALES */}
+                  <td className="p-4 text-sm font-semibold text-slate-700">{getCategoriaName(ticket.category_id)}</td>
+                  <td className="p-4 text-sm text-slate-600">{ticket.assigned_agent_id ? getAgenteName(ticket.assigned_agent_id) : '⏳ Pendiente'}</td>
                   
                   <td className="p-4">
                     {isSolucionado ? (
@@ -104,7 +96,7 @@ function Dashboard() {
                       <select 
                         value={currentSelectValue}
                         onChange={(e) => handleStatusSelect(ticket.id, e.target.value)}
-                        className="w-full text-sm border-slate-200 text-slate-700 bg-white rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none p-2 border shadow-sm transition-all"
+                        className="w-full text-sm border-slate-200 text-slate-700 bg-white rounded-lg focus:ring-2 focus:ring-orange-500 outline-none p-2 border shadow-sm transition-all"
                       >
                         {opcionesHabilitadas.map(op => (
                           <option key={op} value={op}>
@@ -139,16 +131,16 @@ function Dashboard() {
         </table>
       </div>
 
-      {/* VENTANA MODAL FLOTANTE (DETALLES DEL TICKET) */}
+      {/* MODAL DE DETALLES */}
       {modalData && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in duration-200">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
             <div className="bg-slate-50 border-b border-slate-100 p-6 flex justify-between items-center">
               <h3 className="text-lg font-bold text-slate-800">Detalles del Ticket #{modalData.id}</h3>
               <button onClick={() => setModalData(null)} className="text-slate-400 hover:text-slate-600 font-bold text-xl">&times;</button>
             </div>
             <div className="p-6 space-y-4 text-sm text-slate-600">
-              <div><strong className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Teléfono / Identificador</strong><span className="text-slate-900 font-medium">{modalData.contact_phone}</span></div>
+              <div><strong className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Teléfono / Remitente</strong><span className="text-slate-900 font-medium">{modalData.contact_phone}</span></div>
               <div><strong className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Falla Reportada & Ubicación</strong><span className="text-slate-900 font-medium">{modalData.description}</span></div>
               {modalData.rating && (
                 <div className="mt-4 pt-4 border-t border-slate-100">
@@ -164,34 +156,76 @@ function Dashboard() {
   );
 }
 
-// --- 2. COMPONENTES PLACEHOLDER (USUARIOS Y REPORTES) ---
-function UsuariosManager() {
+// --- 2. COMPONENTE: GESTOR DE CATEGORÍAS ---
+function ConfiguracionManager({ data, reloadData }) {
+  const [nuevaCat, setNuevaCat] = useState('');
+
+  const crearCategoria = async () => {
+    if(!nuevaCat) return;
+    await fetch(`${apiUrl}/api/admin/categories`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: nuevaCat, tenant_id: 1 })
+    });
+    setNuevaCat('');
+    reloadData();
+  };
+
+  const eliminarCategoria = async (id) => {
+    if(!window.confirm("¿Seguro que deseas eliminar esta categoría?")) return;
+    const res = await fetch(`${apiUrl}/api/admin/categories/${id}`, { method: 'DELETE' });
+    const json = await res.json();
+    if(!res.ok) alert(json.detail);
+    reloadData();
+  };
+
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 h-96 flex flex-col items-center justify-center text-slate-400">
-      <Users size={48} className="mb-4 opacity-50" />
-      <h2 className="text-2xl font-bold text-slate-800 mb-2">Módulo de Usuarios y Agentes</h2>
-      <p>Aquí construiremos el CRUD de perfiles y la asignación de categorías/prioridad.</p>
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-2xl mx-auto">
+      <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-4">
+        <Settings className="text-orange-500" size={28} />
+        <h2 className="text-2xl font-bold text-slate-800">Administrar Categorías</h2>
+      </div>
+
+      <div className="flex gap-4 mb-8">
+        <input type="text" value={nuevaCat} onChange={e => setNuevaCat(e.target.value)} placeholder="Ej: Falla Eléctrica" className="flex-1 border border-slate-300 rounded-lg p-3 focus:outline-none focus:border-orange-500" />
+        <button onClick={crearCategoria} className="bg-slate-900 hover:bg-slate-800 text-white font-medium px-6 py-3 rounded-lg shadow-sm">Agregar</button>
+      </div>
+
+      <div className="space-y-3">
+        {data.categorias.map(cat => (
+          <div key={cat.id} className="flex justify-between items-center p-4 bg-slate-50 border border-slate-100 rounded-xl">
+            <span className="font-semibold text-slate-700">{cat.name} <span className="text-xs text-slate-400 font-normal ml-2">(ID: {cat.id})</span></span>
+            <button onClick={() => eliminarCategoria(cat.id)} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-lg transition-colors">
+              <Trash2 size={18} />
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function ReportesDashboard() {
-  return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 h-96 flex flex-col items-center justify-center text-slate-400">
-      <BarChart3 size={48} className="mb-4 opacity-50" />
-      <h2 className="text-2xl font-bold text-slate-800 mb-2">Módulo de Reportería Empresarial</h2>
-      <p>Aquí integraremos Recharts para los gráficos de productividad y volumen de tickets.</p>
-    </div>
-  );
-}
-
-// --- 3. LAYOUT PRINCIPAL Y ENRUTADOR ---
+// --- 3. LAYOUT PRINCIPAL (Single Page Application) ---
 function AppLayout() {
   const location = useLocation();
+  const [data, setData] = useState({ tickets: [], categorias: [], agentes: [] });
+
+  const cargarDatos = () => {
+    fetch(`${apiUrl}/api/admin/dashboard`)
+      .then(res => res.json())
+      .then(json => setData(json))
+      .catch(err => console.error(err));
+  };
+
+  // Polling maestro de la aplicación (Actualiza todo cada 3 segundos)
+  useEffect(() => {
+    cargarDatos();
+    const interval = setInterval(cargarDatos, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
   const navItems = [
-    { path: "/", name: "Monitor", icon: <LayoutDashboard size={20} /> },
-    { path: "/usuarios", name: "Agentes y Permisos", icon: <Users size={20} /> },
-    { path: "/reportes", name: "Inteligencia", icon: <BarChart3 size={20} /> }
+    { path: "/", name: "Monitor de Tickets", icon: <LayoutDashboard size={20} /> },
+    { path: "/config", name: "Configuración y Categorías", icon: <Settings size={20} /> }
   ];
 
   return (
@@ -215,12 +249,12 @@ function AppLayout() {
           })}
         </nav>
       </aside>
+      
       <main className="flex-1 p-8 overflow-y-auto">
         <div className="max-w-6xl mx-auto">
           <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/usuarios" element={<UsuariosManager />} />
-            <Route path="/reportes" element={<ReportesDashboard />} />
+            <Route path="/" element={<Dashboard data={data} reloadData={cargarDatos} />} />
+            <Route path="/config" element={<ConfiguracionManager data={data} reloadData={cargarDatos} />} />
           </Routes>
         </div>
       </main>

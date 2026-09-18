@@ -72,3 +72,19 @@ def get_admin_dashboard(db: Session = Depends(get_db)):
         "categorias": [{"id": c.id, "name": c.name} for c in categorias],
         "agentes": [{"id": a.id, "name": a.name, "email": a.email} for a in agentes]
     }
+
+from app.models.models import Category
+
+@router.delete("/categories/{cat_id}")
+def delete_category(cat_id: int, db: Session = Depends(get_db)):
+    categoria = db.query(Category).filter(Category.id == cat_id).first()
+    if not categoria:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+    
+    try:
+        db.delete(categoria)
+        db.commit()
+        return {"mensaje": "Categoría eliminada exitosamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="No se puede borrar una categoría que ya tiene tickets asignados.")
