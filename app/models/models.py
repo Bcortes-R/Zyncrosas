@@ -3,7 +3,7 @@ from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime
 from sqlalchemy.orm import declarative_base, relationship
 
 # ¡ATENCIÓN! Cambia la contraseña por la que definiste en Docker
-DATABASE_URL = "postgresql://zyncro_admin:Ruben1407****@127.0.0.1:5433/zyncro_saas"
+DATABASE_URL = "postgresql://zyncro_admin:Ruben1407****@db:5432/zyncro_saas"
 
 engine = create_engine(DATABASE_URL, echo=True)
 Base = declarative_base()
