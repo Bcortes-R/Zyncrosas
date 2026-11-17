@@ -1,127 +1,88 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, Settings, Info, Save, CheckCircle2, Trash2 } from 'lucide-react';
+import { LayoutDashboard, Users, Settings, Info, Save, CheckCircle2, Trash2, UserPlus } from 'lucide-react';
 
 const apiUrl = window.location.origin.includes('localhost') ? 'http://127.0.0.1:8000' : '';
 
-// --- 1. COMPONENTE: DASHBOARD PRINCIPAL ---
+// --- 1. DASHBOARD PRINCIPAL ---
 function Dashboard({ data, reloadData }) {
   const [localStatuses, setLocalStatuses] = useState({});
   const [modalData, setModalData] = useState(null);
 
-  const handleStatusSelect = (ticketId, newStatus) => {
-    setLocalStatuses(prev => ({ ...prev, [ticketId]: newStatus }));
-  };
+  const handleStatusSelect = (ticketId, newStatus) => setLocalStatuses(prev => ({ ...prev, [ticketId]: newStatus }));
 
   const guardarCambio = async (ticket) => {
     const nuevoEstado = localStatuses[ticket.id];
     if (!nuevoEstado || nuevoEstado === ticket.status) return alert("No hay cambios para guardar");
-
     let payload = { status: nuevoEstado };
     if (nuevoEstado === 'En espera') {
       const motivo = prompt("Ingrese el motivo de la pausa (El usuario lo recibirá por WhatsApp):");
       if (!motivo) return;
       payload.motivo_espera = motivo;
     }
-
     try {
       const res = await fetch(`${apiUrl}/api/tickets/${ticket.id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       if (res.ok) {
-        setLocalStatuses(prev => {
-            const next = {...prev};
-            delete next[ticket.id];
-            return next;
-        });
+        setLocalStatuses(prev => { const next = {...prev}; delete next[ticket.id]; return next; });
         reloadData();
       }
-    } catch (e) { alert("Error de red al guardar"); }
+    } catch (e) { alert("Error al guardar"); }
   };
 
-  const getOpcionesEstado = (estadoActual) => {
-    if (estadoActual === 'open') return ['open', 'En proceso'];
-    if (estadoActual === 'En proceso') return ['En proceso', 'En espera', 'Solucionado'];
-    if (estadoActual === 'En espera') return ['En espera', 'En proceso'];
-    return [estadoActual];
+  const getOpcionesEstado = (estado) => {
+    if (estado === 'open') return ['open', 'En proceso'];
+    if (estado === 'En proceso') return ['En proceso', 'En espera', 'Solucionado'];
+    if (estado === 'En espera') return ['En espera', 'En proceso'];
+    return [estado];
   };
 
-  // Funciones para traducir IDs a Nombres reales
   const getCategoriaName = (id) => data.categorias?.find(c => c.id === id)?.name || 'Sin Categoría';
-  const getAgenteName = (id) => data.agentes?.find(a => a.id === id)?.name || 'Agente Pendiente';
+  const getAgenteName = (id) => data.agentes?.find(a => a.id === id)?.name || '⏳ Pendiente (Dispatcher)';
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Monitor de Operaciones</h2>
         <span className="flex items-center gap-2 text-sm font-medium text-green-600 bg-green-50 px-3 py-1 rounded-full">
-          <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span> Sistema en línea
+          <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> En línea
         </span>
       </div>
-
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
-              <th className="p-4 font-semibold rounded-tl-xl w-16">ID</th>
+              <th className="p-4 font-semibold w-16">ID</th>
               <th className="p-4 font-semibold w-48">Categoría</th>
               <th className="p-4 font-semibold w-48">Agente Asignado</th>
-              <th className="p-4 font-semibold w-48">Control de Estado</th>
+              <th className="p-4 font-semibold w-48">Estado</th>
               <th className="p-4 font-semibold w-32 text-center">Detalles</th>
-              <th className="p-4 font-semibold rounded-tr-xl w-32 text-center">Acción</th>
+              <th className="p-4 font-semibold w-32 text-center">Guardar</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {data.tickets.map(ticket => {
               const isSolucionado = ticket.status === 'Solucionado';
-              const currentSelectValue = localStatuses[ticket.id] || ticket.status;
-              const opcionesHabilitadas = getOpcionesEstado(ticket.status);
-
+              const currentVal = localStatuses[ticket.id] || ticket.status;
               return (
-                <tr key={ticket.id} className={`transition-colors ${isSolucionado ? 'bg-slate-50/50 opacity-75' : 'hover:bg-slate-50/50'}`}>
+                <tr key={ticket.id} className={isSolucionado ? 'bg-slate-50/50 opacity-75' : 'hover:bg-slate-50/50'}>
                   <td className="p-4 text-sm font-medium text-slate-900">#{ticket.id}</td>
-                  
-                  {/* AQUÍ SE MUESTRAN LOS NOMBRES REALES */}
                   <td className="p-4 text-sm font-semibold text-slate-700">{getCategoriaName(ticket.category_id)}</td>
                   <td className="p-4 text-sm text-slate-600">{ticket.assigned_agent_id ? getAgenteName(ticket.assigned_agent_id) : '⏳ Pendiente'}</td>
-                  
                   <td className="p-4">
                     {isSolucionado ? (
-                      <span className="flex items-center gap-1.5 text-sm font-semibold text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-lg w-fit">
-                        <CheckCircle2 size={16} /> Caso Sellado
-                      </span>
+                      <span className="flex items-center gap-1 text-sm font-semibold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg w-fit"><CheckCircle2 size={16}/> Cerrado</span>
                     ) : (
-                      <select 
-                        value={currentSelectValue}
-                        onChange={(e) => handleStatusSelect(ticket.id, e.target.value)}
-                        className="w-full text-sm border-slate-200 text-slate-700 bg-white rounded-lg focus:ring-2 focus:ring-orange-500 outline-none p-2 border shadow-sm transition-all"
-                      >
-                        {opcionesHabilitadas.map(op => (
-                          <option key={op} value={op}>
-                            {op === 'open' ? '📌 Asignado' : op === 'En proceso' ? '⚙️ En proceso' : op === 'En espera' ? '⏸️ En espera' : '✅ Solucionado'}
-                          </option>
-                        ))}
+                      <select value={currentVal} onChange={(e) => handleStatusSelect(ticket.id, e.target.value)} className="w-full text-sm border-slate-200 bg-white rounded-lg p-2 border shadow-sm outline-none focus:border-orange-500">
+                        {getOpcionesEstado(ticket.status).map(op => <option key={op} value={op}>{op}</option>)}
                       </select>
                     )}
                   </td>
-
-                  <td className="p-4 text-center">
-                    <button onClick={() => setModalData(ticket)} className="inline-flex items-center justify-center p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg transition-colors">
-                      <Info size={20} />
-                    </button>
-                  </td>
-
+                  <td className="p-4 text-center"><button onClick={() => setModalData(ticket)} className="text-slate-400 hover:text-orange-500 p-2"><Info size={20}/></button></td>
                   <td className="p-4 text-center">
                     {!isSolucionado && (
-                      <button 
-                        onClick={() => guardarCambio(ticket)}
-                        disabled={!localStatuses[ticket.id] || localStatuses[ticket.id] === ticket.status}
-                        className="inline-flex items-center justify-center p-2 text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 rounded-lg shadow-sm transition-all"
-                      >
-                        <Save size={18} />
-                      </button>
+                      <button onClick={() => guardarCambio(ticket)} disabled={!localStatuses[ticket.id] || localStatuses[ticket.id] === ticket.status} className="p-2 text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 rounded-lg shadow-sm"><Save size={18}/></button>
                     )}
                   </td>
                 </tr>
@@ -130,24 +91,14 @@ function Dashboard({ data, reloadData }) {
           </tbody>
         </table>
       </div>
-
-      {/* MODAL DE DETALLES */}
+      {/* Modal */}
       {modalData && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
-            <div className="bg-slate-50 border-b border-slate-100 p-6 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-slate-800">Detalles del Ticket #{modalData.id}</h3>
-              <button onClick={() => setModalData(null)} className="text-slate-400 hover:text-slate-600 font-bold text-xl">&times;</button>
-            </div>
-            <div className="p-6 space-y-4 text-sm text-slate-600">
-              <div><strong className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Teléfono / Remitente</strong><span className="text-slate-900 font-medium">{modalData.contact_phone}</span></div>
-              <div><strong className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Falla Reportada & Ubicación</strong><span className="text-slate-900 font-medium">{modalData.description}</span></div>
-              {modalData.rating && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <strong className="block text-xs uppercase tracking-wider text-orange-500 mb-1">Calificación de Satisfacción</strong>
-                  <span className="text-2xl font-bold text-orange-500">⭐ {modalData.rating}/5</span>
-                </div>
-              )}
+            <div className="bg-slate-50 border-b border-slate-100 p-6 flex justify-between"><h3 className="font-bold">Detalles #{modalData.id}</h3><button onClick={() => setModalData(null)}>×</button></div>
+            <div className="p-6 space-y-4 text-sm">
+              <div><strong className="block text-xs text-slate-400">Remitente</strong><span>{modalData.contact_phone}</span></div>
+              <div><strong className="block text-xs text-slate-400">Descripción / Ubicación</strong><span>{modalData.description}</span></div>
             </div>
           </div>
         </div>
@@ -156,47 +107,110 @@ function Dashboard({ data, reloadData }) {
   );
 }
 
-// --- 2. COMPONENTE: GESTOR DE CATEGORÍAS ---
-function ConfiguracionManager({ data, reloadData }) {
-  const [nuevaCat, setNuevaCat] = useState('');
+// --- 2. MODULO GESTOR DE USUARIOS (NUEVO) ---
+function UsuariosManager({ data, reloadData }) {
+  const [nombre, setNombre] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [asignaciones, setAsignaciones] = useState([]);
 
-  const crearCategoria = async () => {
-    if(!nuevaCat) return;
-    await fetch(`${apiUrl}/api/admin/categories`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ name: nuevaCat, tenant_id: 1 })
-    });
-    setNuevaCat('');
-    reloadData();
+  const toggleCategoria = (catId) => {
+    if (asignaciones.find(a => a.category_id === catId)) {
+      setAsignaciones(asignaciones.filter(a => a.category_id !== catId));
+    } else {
+      setAsignaciones([...asignaciones, { category_id: catId, prioridad: 2, max_tickets: 5 }]);
+    }
   };
 
-  const eliminarCategoria = async (id) => {
-    if(!window.confirm("¿Seguro que deseas eliminar esta categoría?")) return;
-    const res = await fetch(`${apiUrl}/api/admin/categories/${id}`, { method: 'DELETE' });
-    const json = await res.json();
-    if(!res.ok) alert(json.detail);
-    reloadData();
+  const updatePrioridad = (catId, prio) => {
+    setAsignaciones(asignaciones.map(a => a.category_id === catId ? { ...a, prioridad: parseInt(prio) } : a));
+  };
+
+  const crearAgente = async () => {
+    if (!nombre || !email || !password || asignaciones.length === 0) return alert("Llena los campos y asigna al menos 1 categoría.");
+    const payload = { name: nombre, email, password, tenant_id: 1, categories: asignaciones };
+
+    const res = await fetch(`${apiUrl}/api/admin/agents`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      alert("Agente creado exitosamente en el sistema de asignación");
+      setNombre(''); setEmail(''); setPassword(''); setAsignaciones([]);
+      reloadData();
+    } else { alert("Error al crear agente"); }
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-2xl mx-auto">
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-5xl mx-auto">
       <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-4">
-        <Settings className="text-orange-500" size={28} />
-        <h2 className="text-2xl font-bold text-slate-800">Administrar Categorías</h2>
+        <UserPlus className="text-orange-500" size={28} />
+        <h2 className="text-2xl font-bold text-slate-800">Alta de Agentes y Reglas de Asignación</h2>
       </div>
 
+      <div className="flex gap-8">
+        <div className="flex-1 space-y-4">
+          <h3 className="font-semibold text-slate-700">Datos del Técnico</h3>
+          <input type="text" placeholder="Nombre completo" value={nombre} onChange={e=>setNombre(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
+          <input type="email" placeholder="Correo electrónico" value={email} onChange={e=>setEmail(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
+          <input type="password" placeholder="Contraseña temporal" value={password} onChange={e=>setPassword(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
+        </div>
+
+        <div className="flex-1 bg-slate-50 p-6 rounded-xl border border-slate-100">
+          <h3 className="font-semibold text-slate-700 mb-2">Especialidad (Algoritmo Dispatch)</h3>
+          <p className="text-xs text-slate-500 mb-4">Selecciona las categorías y el nivel de prioridad (1 = Principal, 3 = Respaldo).</p>
+          
+          <div className="space-y-2 mb-6 max-h-48 overflow-y-auto pr-2">
+            {data.categorias?.map(cat => {
+              const asignado = asignaciones.find(a => a.category_id === cat.id);
+              return (
+                <div key={cat.id} className="flex justify-between items-center p-3 bg-white border border-slate-200 rounded-lg">
+                  <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700 text-sm">
+                    <input type="checkbox" checked={!!asignado} onChange={() => toggleCategoria(cat.id)} className="w-4 h-4 text-orange-500" />
+                    {cat.name}
+                  </label>
+                  {asignado && (
+                    <select value={asignado.prioridad} onChange={e => updatePrioridad(cat.id, e.target.value)} className="border border-slate-300 rounded text-xs p-1 outline-none">
+                      <option value="1">Nivel 1</option>
+                      <option value="2">Nivel 2</option>
+                      <option value="3">Nivel 3</option>
+                    </select>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <button onClick={crearAgente} className="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-3 rounded-lg shadow-sm">Guardar y Habilitar Técnico</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --- 3. GESTOR DE CATEGORÍAS ---
+function ConfiguracionManager({ data, reloadData }) {
+  const [nuevaCat, setNuevaCat] = useState('');
+  const crearCategoria = async () => {
+    if(!nuevaCat) return;
+    await fetch(`${apiUrl}/api/admin/categories`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name: nuevaCat, tenant_id: 1 }) });
+    setNuevaCat(''); reloadData();
+  };
+  const eliminarCategoria = async (id) => {
+    if(!window.confirm("¿Seguro que deseas eliminar esta categoría?")) return;
+    await fetch(`${apiUrl}/api/admin/categories/${id}`, { method: 'DELETE' }); reloadData();
+  };
+  return (
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-2xl mx-auto">
+      <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-4"><Settings className="text-orange-500" size={28} /><h2 className="text-2xl font-bold text-slate-800">Categorías de Soporte</h2></div>
       <div className="flex gap-4 mb-8">
-        <input type="text" value={nuevaCat} onChange={e => setNuevaCat(e.target.value)} placeholder="Ej: Falla Eléctrica" className="flex-1 border border-slate-300 rounded-lg p-3 focus:outline-none focus:border-orange-500" />
-        <button onClick={crearCategoria} className="bg-slate-900 hover:bg-slate-800 text-white font-medium px-6 py-3 rounded-lg shadow-sm">Agregar</button>
+        <input type="text" value={nuevaCat} onChange={e => setNuevaCat(e.target.value)} placeholder="Ej: Redes y Firewall" className="flex-1 border border-slate-300 rounded-lg p-3 outline-none" />
+        <button onClick={crearCategoria} className="bg-slate-900 text-white px-6 py-3 rounded-lg">Agregar</button>
       </div>
-
       <div className="space-y-3">
-        {data.categorias.map(cat => (
-          <div key={cat.id} className="flex justify-between items-center p-4 bg-slate-50 border border-slate-100 rounded-xl">
-            <span className="font-semibold text-slate-700">{cat.name} <span className="text-xs text-slate-400 font-normal ml-2">(ID: {cat.id})</span></span>
-            <button onClick={() => eliminarCategoria(cat.id)} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-lg transition-colors">
-              <Trash2 size={18} />
-            </button>
+        {data.categorias?.map(cat => (
+          <div key={cat.id} className="flex justify-between items-center p-4 bg-slate-50 border rounded-xl">
+            <span className="font-semibold text-slate-700">{cat.name}</span>
+            <button onClick={() => eliminarCategoria(cat.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 size={18} /></button>
           </div>
         ))}
       </div>
@@ -204,56 +218,43 @@ function ConfiguracionManager({ data, reloadData }) {
   );
 }
 
-// --- 3. LAYOUT PRINCIPAL (Single Page Application) ---
+// --- 4. LAYOUT Y RUTAS (SPA) ---
 function AppLayout() {
   const location = useLocation();
   const [data, setData] = useState({ tickets: [], categorias: [], agentes: [] });
 
   const cargarDatos = () => {
-    fetch(`${apiUrl}/api/admin/dashboard`)
-      .then(res => res.json())
-      .then(json => setData(json))
-      .catch(err => console.error(err));
+    fetch(`${apiUrl}/api/admin/dashboard`).then(res => res.json()).then(json => setData(json)).catch(e => console.log(e));
   };
 
-  // Polling maestro de la aplicación (Actualiza todo cada 3 segundos)
-  useEffect(() => {
-    cargarDatos();
-    const interval = setInterval(cargarDatos, 3000);
-    return () => clearInterval(interval);
-  }, []);
+  useEffect(() => { cargarDatos(); const id = setInterval(cargarDatos, 3000); return () => clearInterval(id); }, []);
 
   const navItems = [
     { path: "/", name: "Monitor de Tickets", icon: <LayoutDashboard size={20} /> },
-    { path: "/config", name: "Configuración y Categorías", icon: <Settings size={20} /> }
+    { path: "/agentes", name: "Agentes y Reglas", icon: <Users size={20} /> },
+    { path: "/config", name: "Categorías", icon: <Settings size={20} /> }
   ];
 
   return (
     <div className="flex h-screen bg-slate-50 font-sans">
       <aside className="w-64 bg-slate-900 text-white flex flex-col shadow-xl z-10">
         <div className="p-8 pb-6 border-b border-slate-800 flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-xl shadow-lg">🦊</div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Zyncro</h1>
-            <p className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Liceo de Colombia</p>
-          </div>
+          <div className="w-8 h-8 bg-gradient-to-br from-orange-400 to-orange-600 rounded-lg flex items-center justify-center text-xl">🦊</div>
+          <div><h1 className="text-2xl font-bold tracking-tight">Zyncro</h1><p className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Liceo de Colombia</p></div>
         </div>
         <nav className="flex-1 px-4 py-6 space-y-2">
-          {navItems.map(item => {
-            const isActive = location.pathname === item.path;
-            return (
-              <Link key={item.path} to={item.path} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20 font-medium' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}>
-                {item.icon} {item.name}
-              </Link>
-            );
-          })}
+          {navItems.map(item => (
+            <Link key={item.path} to={item.path} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${location.pathname === item.path ? 'bg-orange-500 text-white font-medium' : 'text-slate-400 hover:bg-slate-800'}`}>
+              {item.icon} {item.name}
+            </Link>
+          ))}
         </nav>
       </aside>
-      
       <main className="flex-1 p-8 overflow-y-auto">
         <div className="max-w-6xl mx-auto">
           <Routes>
             <Route path="/" element={<Dashboard data={data} reloadData={cargarDatos} />} />
+            <Route path="/agentes" element={<UsuariosManager data={data} reloadData={cargarDatos} />} />
             <Route path="/config" element={<ConfiguracionManager data={data} reloadData={cargarDatos} />} />
           </Routes>
         </div>
@@ -262,6 +263,4 @@ function AppLayout() {
   );
 }
 
-export default function App() {
-  return <Router><AppLayout /></Router>;
-}
+export default function App() { return <Router><AppLayout /></Router>; }
