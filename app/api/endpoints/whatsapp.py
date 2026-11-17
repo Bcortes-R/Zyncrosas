@@ -106,39 +106,33 @@ async def receive_message(
                     return {"status": "success", "message": "Encuesta guardada"}
 
 
-                # --- 2. MENU PRINCIPAL DINÁMICO (BOT MENU) ---
+                # --- 2. MENU PRINCIPAL DINÁMICO (BASADO EN CATEGORÍAS) ---
                 if estado_actual == "MENU_PRINCIPAL":
+                    # Traemos todas las categorías reales que creaste en el panel web
+                    categorias_db = db.query(Category).filter(Category.tenant_id == tenant_id_real).all()
                     
-                    # A. Intentamos buscar si la opción coincide con el menú de la base de datos
-                    opcion_db = db.query(BotMenu).filter(
-                        BotMenu.tenant_id == tenant_id_real, 
-                        BotMenu.option_number == texto_recibido
-                    ).first()
-                    
-                    # B. Si el usuario ingresó una opción válida del menú dinámico
-                    if opcion_db:
-                        respuesta = f"{opcion_db.response_text}\n\n*Por favor, describe brevemente tu problema.*"
-                        # Cambiamos el estado para saber que en el próximo mensaje crearemos el ticket
-                        sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{opcion_db.category_id}"
-                        enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
-                    
-                    # C. Si no es una opción válida, le mandamos el menú completo
-                    else:
-                        opciones_disponibles = db.query(BotMenu).filter(BotMenu.tenant_id == tenant_id_real).all()
-                        
-                        texto_menu = "¡Hola! Soy *Zyncro HelpDesk* 🦊, tu asistente virtual.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
-                        
-                        # Armar menú de forma automática basado en las categorías registradas
-                        if opciones_disponibles:
-                            for op in opciones_disponibles:
-                                texto_menu += f"{op.option_number}️⃣ {op.option_title}\n"
-                        else:
-                            # Menú por defecto (fallback) en caso de que no hayan configurado ninguno web
-                            texto_menu += "1️⃣ Soporte General\n"
-                            
-                        enviar_mensaje_whatsapp(numero_usuario, texto_menu, id_mensaje_entrante)
+                    if not categorias_db:
+                        enviar_mensaje_whatsapp(numero_usuario, "No hay áreas de soporte configuradas. Contacta al administrador.", id_mensaje_entrante)
+                        return {"status": "success"}
 
-
+                    # A. Verificamos si el usuario envió un número válido
+                    if texto_recibido.isdigit():
+                        indice = int(texto_recibido) - 1
+                        if 0 <= indice < len(categorias_db):
+                            categoria_seleccionada = categorias_db[indice]
+                            respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n*Por favor, describe brevemente tu problema y ubicación (ej. Aula, Oficina).* 📝"
+                            sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{categoria_seleccionada.id}"
+                            enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
+                            return {"status": "success"}
+                    
+                    # B. Si envió texto normal o un número equivocado, mostramos el menú dinámico
+                    texto_menu = "¡Hola! Soy *Zyncro HelpDesk* 🦊.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
+                    
+                    for idx, cat in enumerate(categorias_db):
+                        texto_menu += f"{idx + 1}️⃣ {cat.name}\n"
+                        
+                    enviar_mensaje_whatsapp(numero_usuario, texto_menu, id_mensaje_entrante)
+                    
                 # --- 3. CREACIÓN Y DISPATCH DE TICKET ---
                 elif estado_actual.startswith("ESPERANDO_TICKET_"):
                     # Extraer el ID de la categoría que seleccionó previamente

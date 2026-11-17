@@ -80,8 +80,21 @@ def create_agent(agent_in: AgentCreate, db: Session = Depends(get_db)):
     db.commit()
     return {"mensaje": "Agente creado exitosamente con sus reglas de prioridad.", "id": nuevo_agente.id}
 
+@router.delete("/agents/{agent_id}")
+def delete_agent(agent_id: int, db: Session = Depends(get_db)):
+    agente = db.query(User).filter(User.id == agent_id, User.role == "agent").first()
+    if not agente:
+        raise HTTPException(status_code=404, detail="Agente no encontrado")
+    
+    # Eliminar primero las reglas de prioridad del algoritmo
+    db.query(AgentCategoryPriority).filter(AgentCategoryPriority.agent_id == agent_id).delete()
+    
+    # Eliminar al usuario
+    db.delete(agente)
+    db.commit()
+    return {"mensaje": "Técnico y sus reglas de Dispatch eliminados exitosamente"}
 
-# --- 4. RUTA DEL DASHBOARD ---
+
 # --- 4. RUTA DEL DASHBOARD ---
 @router.get("/dashboard")
 def get_admin_dashboard(db: Session = Depends(get_db)):

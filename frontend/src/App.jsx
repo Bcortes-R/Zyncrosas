@@ -107,7 +107,7 @@ function Dashboard({ data, reloadData }) {
   );
 }
 
-// --- 2. MODULO GESTOR DE USUARIOS (NUEVO) ---
+// --- 2. MODULO GESTOR DE USUARIOS (ACTUALIZADO CON LISTA) ---
 function UsuariosManager({ data, reloadData }) {
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
@@ -141,6 +141,12 @@ function UsuariosManager({ data, reloadData }) {
     } else { alert("Error al crear agente"); }
   };
 
+  const eliminarAgente = async (id) => {
+    if(!window.confirm("¿Seguro que deseas eliminar este técnico? Se borrarán sus reglas de asignación.")) return;
+    await fetch(`${apiUrl}/api/admin/agents/${id}`, { method: 'DELETE' }); 
+    reloadData();
+  };
+
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-5xl mx-auto">
       <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-4">
@@ -148,7 +154,7 @@ function UsuariosManager({ data, reloadData }) {
         <h2 className="text-2xl font-bold text-slate-800">Alta de Agentes y Reglas de Asignación</h2>
       </div>
 
-      <div className="flex gap-8">
+      <div className="flex gap-8 mb-12">
         <div className="flex-1 space-y-4">
           <h3 className="font-semibold text-slate-700">Datos del Técnico</h3>
           <input type="text" placeholder="Nombre completo" value={nombre} onChange={e=>setNombre(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
@@ -181,6 +187,25 @@ function UsuariosManager({ data, reloadData }) {
             })}
           </div>
           <button onClick={crearAgente} className="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-3 rounded-lg shadow-sm">Guardar y Habilitar Técnico</button>
+        </div>
+      </div>
+
+      {/* NUEVA SECCIÓN: LISTA DE TÉCNICOS */}
+      <div className="border-t border-slate-100 pt-8">
+        <h3 className="text-lg font-bold text-slate-800 mb-4">Técnicos Registrados</h3>
+        <div className="grid grid-cols-2 gap-4">
+          {data.agentes?.map(ag => (
+            <div key={ag.id} className="flex justify-between items-center p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <div>
+                <span className="font-bold text-slate-700 block">{ag.name}</span>
+                <span className="text-xs text-slate-500">{ag.email}</span>
+              </div>
+              <button onClick={() => eliminarAgente(ag.id)} className="px-3 py-1.5 bg-white border border-red-200 text-red-500 hover:bg-red-50 rounded-lg text-sm font-medium transition-colors">
+                Eliminar
+              </button>
+            </div>
+          ))}
+          {data.agentes?.length === 0 && <p className="text-sm text-slate-500 col-span-2">No hay técnicos registrados en el sistema.</p>}
         </div>
       </div>
     </div>
