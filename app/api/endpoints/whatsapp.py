@@ -5,13 +5,13 @@ import requests
 import os
 
 from app.core.database import get_db
-from app.models.models import Ticket, Tenant, User, BotMenu, Survey
+# AQUÍ ESTABA EL ERROR: Faltaba importar Category
+from app.models.models import Ticket, Tenant, User, Survey, Category
 from app.services.assignment import asignar_ticket_automaticamente
 from app.api.dependencies import get_current_tenant
 
 router = APIRouter()
 VERIFY_TOKEN = "zyncro_lcb_2026"
-# Diccionario en memoria para rastrear el flujo de conversación
 sesiones_whatsapp = {}
 
 def enviar_mensaje_whatsapp(numero_destino, texto, mensaje_id_reply=None):
@@ -32,7 +32,6 @@ def enviar_mensaje_whatsapp(numero_destino, texto, mensaje_id_reply=None):
         "text": {"body": texto}
     }
     
-    # LA LLAVE MAESTRA: Vincular la respuesta al mensaje original del usuario
     if mensaje_id_reply:
         data["context"] = {"message_id": mensaje_id_reply}
         
@@ -105,10 +104,8 @@ async def receive_message(
                     
                     return {"status": "success", "message": "Encuesta guardada"}
 
-
                 # --- 2. MENU PRINCIPAL DINÁMICO (BASADO EN CATEGORÍAS) ---
                 if estado_actual == "MENU_PRINCIPAL":
-                    # Traemos todas las categorías reales que creaste en el panel web
                     categorias_db = db.query(Category).filter(Category.tenant_id == tenant_id_real).all()
                     
                     if not categorias_db:
@@ -132,20 +129,16 @@ async def receive_message(
                         texto_menu += f"{idx + 1}️⃣ {cat.name}\n"
                         
                     enviar_mensaje_whatsapp(numero_usuario, texto_menu, id_mensaje_entrante)
-                    
+
                 # --- 3. CREACIÓN Y DISPATCH DE TICKET ---
                 elif estado_actual.startswith("ESPERANDO_TICKET_"):
-                    # Extraer el ID de la categoría que seleccionó previamente
                     categoria_id = int(estado_actual.split("_")[2])
                     
-                    # Buscar el nombre de la categoría para el título
                     categoria_obj = db.query(Category).filter(Category.id == categoria_id).first()
                     titulo_ticket = categoria_obj.name if categoria_obj else "Soporte General"
 
-                    # ¡EL DISPATCHER EN ACCIÓN! Llama al algoritmo de assignment.py
                     agente_asignado = asignar_ticket_automaticamente(db, tenant_id_real, categoria_id)
                     
-                    # Guarda el ticket
                     nuevo_ticket = Ticket(
                         tenant_id=tenant_id_real,
                         category_id=categoria_id,
@@ -162,7 +155,6 @@ async def receive_message(
                     mensaje_recepcion = f"✅ Hemos registrado tu reporte de *{titulo_ticket}* (Ticket #{nuevo_ticket.id}).\n\nEl ticket será gestionado en breve."
                     enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion, id_mensaje_entrante)
 
-                    # Si el Dispatcher encontró un técnico desocupado, avisarle al usuario
                     if agente_asignado:
                         agente = db.query(User).filter(User.id == agente_asignado).first()
                         nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
@@ -171,7 +163,6 @@ async def receive_message(
                     else:
                         enviar_mensaje_whatsapp(numero_usuario, "⏳ Todos nuestros agentes están ocupados. Tu ticket está en cola con prioridad.", id_mensaje_entrante)
 
-                    # Reiniciar sesión
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
 
             return {"status": "success", "message": "Procesado"}
