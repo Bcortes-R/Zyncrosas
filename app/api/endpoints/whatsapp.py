@@ -5,11 +5,10 @@ import requests
 import os
 
 from app.core.database import get_db
-# AQUÍ ESTABA EL ERROR: Faltaba importar Category
 from app.models.models import Ticket, Tenant, User, Survey, Category
 from app.services.assignment import asignar_ticket_automaticamente
-from app.api.dependencies import get_current_tenant
 
+# NOTA: Quitamos get_current_tenant porque Meta no envía tokens de inicio de sesión.
 router = APIRouter()
 VERIFY_TOKEN = "zyncro_lcb_2026"
 sesiones_whatsapp = {}
@@ -35,12 +34,10 @@ def enviar_mensaje_whatsapp(numero_destino, texto, mensaje_id_reply=None):
     if mensaje_id_reply:
         data["context"] = {"message_id": mensaje_id_reply}
         
-    print(f"🚀 Enviando a {numero_destino}", flush=True)
     try:
-        respuesta_meta = requests.post(url, headers=headers, json=data)
-        print(f"🛑 META HTTP {respuesta_meta.status_code}: {respuesta_meta.text}", flush=True)
+        requests.post(url, headers=headers, json=data)
     except Exception as e:
-        print(f"❌ ERROR: {e}", flush=True)
+        print(f"❌ ERROR enviando WhatsApp: {e}", flush=True)
 
 @router.get("/webhook")
 async def verify_webhook(request: Request):
@@ -54,11 +51,9 @@ async def verify_webhook(request: Request):
 @router.post("/webhook")
 async def receive_message(
     request: Request,
-    db: Session = Depends(get_db),
-    current_tenant: Tenant = Depends(get_current_tenant)
+    db: Session = Depends(get_db)
 ):
     body = await request.json()
-    print(f"🤖 RAW WEBHOOK META: {json.dumps(body)}")
 
     try:
         entry = body.get("entry", [{}])[0]
@@ -84,17 +79,16 @@ async def receive_message(
 
                 texto_recibido = mensaje_info.get("text", {}).get("body", "").lower().strip()
                 estado_actual = sesiones_whatsapp.get(numero_usuario, "MENU_PRINCIPAL")
-                tenant_id_real = current_tenant.id
+                
+                # LA CORRECCIÓN: Asignamos el colegio manualmente para el Webhook de Meta
+                tenant_id_real = 1 
 
                 # --- 1. MODO ENCUESTA (CSAT) ---
                 if estado_actual.startswith("ENCUESTA_TICKET_"):
                     ticket_id = int(estado_actual.split("_")[2])
                     
                     if texto_recibido in ["1", "2", "3", "4", "5"]:
-                        nueva_encuesta = Survey(
-                            ticket_id=ticket_id,
-                            rating=int(texto_recibido)
-                        )
+                        nueva_encuesta = Survey(ticket_id=ticket_id, rating=int(texto_recibido))
                         db.add(nueva_encuesta)
                         db.commit()
                         enviar_mensaje_whatsapp(numero_usuario, "¡Gracias por tus comentarios! Nos ayuda a mejorar el servicio. 🦊", id_mensaje_entrante)
@@ -104,7 +98,7 @@ async def receive_message(
                     
                     return {"status": "success", "message": "Encuesta guardada"}
 
-                # --- 2. MENU PRINCIPAL DINÁMICO (BASADO EN CATEGORÍAS) ---
+                # --- 2. MENU PRINCIPAL DINÁMICO ---
                 if estado_actual == "MENU_PRINCIPAL":
                     categorias_db = db.query(Category).filter(Category.tenant_id == tenant_id_real).all()
                     
@@ -112,19 +106,17 @@ async def receive_message(
                         enviar_mensaje_whatsapp(numero_usuario, "No hay áreas de soporte configuradas. Contacta al administrador.", id_mensaje_entrante)
                         return {"status": "success"}
 
-                    # A. Verificamos si el usuario envió un número válido
                     if texto_recibido.isdigit():
                         indice = int(texto_recibido) - 1
                         if 0 <= indice < len(categorias_db):
                             categoria_seleccionada = categorias_db[indice]
+                            # AQUÍ SE PIDE LA UBICACIÓN Y DESCRIPCIÓN COMO SUGERISTE
                             respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n*Por favor, describe brevemente tu problema y ubicación (ej. Aula, Oficina).* 📝"
                             sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{categoria_seleccionada.id}"
                             enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
                             return {"status": "success"}
                     
-                    # B. Si envió texto normal o un número equivocado, mostramos el menú dinámico
                     texto_menu = "¡Hola! Soy *Zyncro HelpDesk* 🦊.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
-                    
                     for idx, cat in enumerate(categorias_db):
                         texto_menu += f"{idx + 1}️⃣ {cat.name}\n"
                         
@@ -133,7 +125,6 @@ async def receive_message(
                 # --- 3. CREACIÓN Y DISPATCH DE TICKET ---
                 elif estado_actual.startswith("ESPERANDO_TICKET_"):
                     categoria_id = int(estado_actual.split("_")[2])
-                    
                     categoria_obj = db.query(Category).filter(Category.id == categoria_id).first()
                     titulo_ticket = categoria_obj.name if categoria_obj else "Soporte General"
 
@@ -144,7 +135,7 @@ async def receive_message(
                         category_id=categoria_id,
                         assigned_agent_id=agente_asignado,
                         title=titulo_ticket,
-                        description=texto_recibido,
+                        description=texto_recibido, # Lo que el usuario escribió (ubicación y falla)
                         contact_phone=numero_usuario,
                         status="open"
                     )
