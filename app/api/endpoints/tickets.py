@@ -3,7 +3,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.models import Ticket
 from app.schemas.admin_schemas import TicketStatusUpdate
-from app.api.endpoints.whatsapp import enviar_mensaje_whatsapp
+
+# ¡Importante!: Agregamos sesiones_whatsapp a la importación
+from app.api.endpoints.whatsapp import enviar_mensaje_whatsapp, sesiones_whatsapp
 
 router = APIRouter()
 
@@ -32,9 +34,13 @@ def update_ticket_status(ticket_id: int, update_data: TicketStatusUpdate, db: Se
             mensaje = (
                 f"✅ Tu ticket #{ticket.id} ha sido SOLUCIONADO.\n\n"
                 "Para ayudarnos a mejorar, ¿cómo calificarías el servicio recibido?\n"
-                "Responde únicamente con un número del *1* (Malo) al *5* (Excelente)."
+                "Responde únicamente con un número del *1* (Pésimo) al *5* (Excelente)."
             )
             enviar_mensaje_whatsapp(numero_usuario, mensaje)
+            
+            # MAGIA DE LA ENCUESTA: Le decimos al Bot que el próximo mensaje de este usuario es una calificación
+            sesiones_whatsapp[numero_usuario] = f"ENCUESTA_TICKET_{ticket.id}"
+            
     except Exception as e:
         print(f"❌ Error interno enviando notificación de estado: {e}", flush=True)
         

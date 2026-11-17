@@ -5,12 +5,13 @@ import requests
 import os
 
 from app.core.database import get_db
-from app.models.models import Ticket, Tenant, User
+from app.models.models import Ticket, Tenant, User, BotMenu, Survey
 from app.services.assignment import asignar_ticket_automaticamente
 from app.api.dependencies import get_current_tenant
 
 router = APIRouter()
 VERIFY_TOKEN = "zyncro_lcb_2026"
+# Diccionario en memoria para rastrear el flujo de conversación
 sesiones_whatsapp = {}
 
 def enviar_mensaje_whatsapp(numero_destino, texto, mensaje_id_reply=None):
@@ -70,7 +71,6 @@ async def receive_message(
             mensaje_info = messages[0]
             
             if mensaje_info.get("type") == "text":
-                # Capturamos el ID del mensaje para poder responderle a cuentas anónimas
                 id_mensaje_entrante = mensaje_info.get("id")
                 
                 contactos = value.get("contacts", [{}])
@@ -87,83 +87,97 @@ async def receive_message(
                 estado_actual = sesiones_whatsapp.get(numero_usuario, "MENU_PRINCIPAL")
                 tenant_id_real = current_tenant.id
 
-                if estado_actual == "MENU_PRINCIPAL":
-                    if texto_recibido == "1":
-                        respuesta = "🎓 *Soporte Phidias*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_PHIDIAS"
-                    elif texto_recibido == "2":
-                        respuesta = "🌐 *Falla de internet*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_RED"
-                    elif texto_recibido == "3":
-                        respuesta = "📅 *Soporte Cuenta Microsoft*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                    elif texto_recibido == "4":
-                        respuesta = "👨‍💻 *Proyección*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_SOPORTE"
-                    elif texto_recibido == "5":
-                        respuesta = "🖥️ *Equipo PC dañado*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_EQUIPOS"
-                    elif texto_recibido == "6":
-                        respuesta = "🔐 *Sonido*\n Describe brevemente tu problema y el salón, oficina o área donde te encuentras"
-                        sesiones_whatsapp[numero_usuario] = "ESPERANDO_CORREOS"
-                    else:
-                        respuesta = (
-                            "¡Hola! Soy *Zyncro HelpDesk* 🦊, tu asistente virtual.\n\n"
-                            "¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
-                            "1️⃣ Soporte Phidias\n"
-                            "2️⃣ Falla de internet\n"
-                            "3️⃣ Soporte Cuenta Microsoft (OneDrive, Office, Teams)\n"
-                            "4️⃣ Proyección (VideoBeam - Cable HDMI - TV)\n"
-                            "5️⃣ Equipo PC dañado\n"
-                            "6️⃣ Sonido"
+                # --- 1. MODO ENCUESTA (CSAT) ---
+                if estado_actual.startswith("ENCUESTA_TICKET_"):
+                    ticket_id = int(estado_actual.split("_")[2])
+                    
+                    if texto_recibido in ["1", "2", "3", "4", "5"]:
+                        nueva_encuesta = Survey(
+                            ticket_id=ticket_id,
+                            rating=int(texto_recibido)
                         )
-                    # Pasamos el ID del mensaje original para enrutar correctamente
-                    enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
-
-                else:
-                    categoria_id = None
-                    titulo_ticket = ""
-
-                    if estado_actual == "ESPERANDO_PHIDIAS":
-                        titulo_ticket = "Soporte Phidias"
-                        categoria_id = 1
-                    elif estado_actual == "ESPERANDO_RED":
-                        titulo_ticket = "Falla de Red/Internet"
-                        categoria_id = 2
-                    elif estado_actual == "ESPERANDO_SOPORTE":
-                        titulo_ticket = "Soporte Técnico General"
-                        categoria_id = 4
-                    elif estado_actual == "ESPERANDO_EQUIPOS":
-                        titulo_ticket = "Mantenimiento de Equipos"
-                        categoria_id = 5
-                    elif estado_actual == "ESPERANDO_CORREOS":
-                        titulo_ticket = "Accesos y Correos"
-                        categoria_id = 6
-
-                    if categoria_id:
-                        agente_asignado = asignar_ticket_automaticamente(db, tenant_id_real, categoria_id)
-                        nuevo_ticket = Ticket(
-                            tenant_id=tenant_id_real,
-                            category_id=categoria_id,
-                            assigned_agent_id=agente_asignado,
-                            title=titulo_ticket,
-                            description=texto_recibido,
-                            contact_phone=numero_usuario,
-                            status="open"
-                        )
-                        db.add(nuevo_ticket)
+                        db.add(nueva_encuesta)
                         db.commit()
+                        enviar_mensaje_whatsapp(numero_usuario, "¡Gracias por tus comentarios! Nos ayuda a mejorar el servicio. 🦊", id_mensaje_entrante)
+                        sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
+                    else:
+                        enviar_mensaje_whatsapp(numero_usuario, "Por favor, responde únicamente con un número del 1 al 5. ⭐️", id_mensaje_entrante)
+                    
+                    return {"status": "success", "message": "Encuesta guardada"}
+
+
+                # --- 2. MENU PRINCIPAL DINÁMICO (BOT MENU) ---
+                if estado_actual == "MENU_PRINCIPAL":
+                    
+                    # A. Intentamos buscar si la opción coincide con el menú de la base de datos
+                    opcion_db = db.query(BotMenu).filter(
+                        BotMenu.tenant_id == tenant_id_real, 
+                        BotMenu.option_number == texto_recibido
+                    ).first()
+                    
+                    # B. Si el usuario ingresó una opción válida del menú dinámico
+                    if opcion_db:
+                        respuesta = f"{opcion_db.response_text}\n\n*Por favor, describe brevemente tu problema.*"
+                        # Cambiamos el estado para saber que en el próximo mensaje crearemos el ticket
+                        sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{opcion_db.category_id}"
+                        enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
+                    
+                    # C. Si no es una opción válida, le mandamos el menú completo
+                    else:
+                        opciones_disponibles = db.query(BotMenu).filter(BotMenu.tenant_id == tenant_id_real).all()
                         
-                        mensaje_recepcion = f"✅ Hemos registrado tu reporte de {titulo_ticket}.\n\nEl ticket será gestionado en breve por un agente de Sistemas."
-                        enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion, id_mensaje_entrante)
-
-                        if agente_asignado:
-                            agente = db.query(User).filter(User.id == agente_asignado).first()
-                            nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
-                            mensaje_asignacion = f"👤 El ticket fue asignado a la persona {nombre_agente}."
-                            enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion, id_mensaje_entrante)
+                        texto_menu = "¡Hola! Soy *Zyncro HelpDesk* 🦊, tu asistente virtual.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
+                        
+                        # Armar menú de forma automática basado en las categorías registradas
+                        if opciones_disponibles:
+                            for op in opciones_disponibles:
+                                texto_menu += f"{op.option_number}️⃣ {op.option_title}\n"
                         else:
-                            enviar_mensaje_whatsapp(numero_usuario, "⏳ Tu ticket está en cola. Un agente será asignado pronto.", id_mensaje_entrante)
+                            # Menú por defecto (fallback) en caso de que no hayan configurado ninguno web
+                            texto_menu += "1️⃣ Soporte General\n"
+                            
+                        enviar_mensaje_whatsapp(numero_usuario, texto_menu, id_mensaje_entrante)
 
+
+                # --- 3. CREACIÓN Y DISPATCH DE TICKET ---
+                elif estado_actual.startswith("ESPERANDO_TICKET_"):
+                    # Extraer el ID de la categoría que seleccionó previamente
+                    categoria_id = int(estado_actual.split("_")[2])
+                    
+                    # Buscar el nombre de la categoría para el título
+                    categoria_obj = db.query(Category).filter(Category.id == categoria_id).first()
+                    titulo_ticket = categoria_obj.name if categoria_obj else "Soporte General"
+
+                    # ¡EL DISPATCHER EN ACCIÓN! Llama al algoritmo de assignment.py
+                    agente_asignado = asignar_ticket_automaticamente(db, tenant_id_real, categoria_id)
+                    
+                    # Guarda el ticket
+                    nuevo_ticket = Ticket(
+                        tenant_id=tenant_id_real,
+                        category_id=categoria_id,
+                        assigned_agent_id=agente_asignado,
+                        title=titulo_ticket,
+                        description=texto_recibido,
+                        contact_phone=numero_usuario,
+                        status="open"
+                    )
+                    db.add(nuevo_ticket)
+                    db.commit()
+                    db.refresh(nuevo_ticket)
+                    
+                    mensaje_recepcion = f"✅ Hemos registrado tu reporte de *{titulo_ticket}* (Ticket #{nuevo_ticket.id}).\n\nEl ticket será gestionado en breve."
+                    enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion, id_mensaje_entrante)
+
+                    # Si el Dispatcher encontró un técnico desocupado, avisarle al usuario
+                    if agente_asignado:
+                        agente = db.query(User).filter(User.id == agente_asignado).first()
+                        nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
+                        mensaje_asignacion = f"👤 Tu ticket ha sido asignado a nuestro agente *{nombre_agente}* y se encuentra en revisión."
+                        enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion, id_mensaje_entrante)
+                    else:
+                        enviar_mensaje_whatsapp(numero_usuario, "⏳ Todos nuestros agentes están ocupados. Tu ticket está en cola con prioridad.", id_mensaje_entrante)
+
+                    # Reiniciar sesión
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
 
             return {"status": "success", "message": "Procesado"}
