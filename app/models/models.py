@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime, ForeignKey
+from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime, ForeignKey, Text
 from sqlalchemy.orm import declarative_base, relationship
 
 # ¡ATENCIÓN! Cambia la contraseña por la que definiste en Docker
@@ -19,12 +19,13 @@ class Tenant(Base):
     users = relationship("User", back_populates="tenant")
     tickets = relationship("Ticket", back_populates="tenant")
     categories = relationship("Category", back_populates="tenant")
+    bot_menus = relationship("BotMenu", back_populates="tenant")
 
 class User(Base):
     __tablename__ = 'users'
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey('tenants.id'), nullable=False, index=True)
-    name = Column(String(100), nullable=True) # NUEVO: Nombre del agente
+    name = Column(String(100), nullable=True)
     email = Column(String(150), nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     role = Column(String(50), default="client") 
@@ -48,8 +49,8 @@ class AgentCategoryPriority(Base):
     id = Column(Integer, primary_key=True, index=True)
     agent_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
     category_id = Column(Integer, ForeignKey('categories.id'), nullable=False, index=True)
-    prioridad = Column(Integer, nullable=False)
-    max_tickets_simultaneos = Column(Integer, default=2)
+    prioridad = Column(Integer, nullable=False) # 1 (Alta), 2 (Media), 3 (Baja)
+    max_tickets_simultaneos = Column(Integer, default=5)
     
     agent = relationship("User", back_populates="agent_priorities")
     category = relationship("Category", back_populates="agent_priorities")
@@ -62,12 +63,38 @@ class Ticket(Base):
     assigned_agent_id = Column(Integer, ForeignKey('users.id'), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     description = Column(String, nullable=False)
-    contact_phone = Column(String(50), nullable=True) # NUEVO: Para saber a quién notificar
+    contact_phone = Column(String(50), nullable=True)
     status = Column(String(50), default="open") 
+    created_at = Column(DateTime, default=datetime.utcnow)
     
     tenant = relationship("Tenant", back_populates="tickets")
     category = relationship("Category", back_populates="tickets")
     assigned_agent = relationship("User", back_populates="assigned_tickets")
+    survey = relationship("Survey", back_populates="ticket", uselist=False)
+
+# --- NUEVAS TABLAS PARA EL SAAS MULTI-TENANT ---
+
+class BotMenu(Base):
+    __tablename__ = 'bot_menus'
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey('tenants.id'), nullable=False, index=True)
+    option_number = Column(String(10), nullable=False) # Ej: "1", "2"
+    option_title = Column(String(100), nullable=False) # Ej: "Soporte Phidias"
+    response_text = Column(Text, nullable=False) # El texto que responde el bot
+    category_id = Column(Integer, ForeignKey('categories.id'), nullable=True) # A qué categoría enlaza
+    
+    tenant = relationship("Tenant", back_populates="bot_menus")
+    category = relationship("Category")
+
+class Survey(Base):
+    __tablename__ = 'surveys'
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(Integer, ForeignKey('tickets.id'), nullable=False, unique=True)
+    rating = Column(Integer, nullable=False) # 1 al 5
+    comments = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    ticket = relationship("Ticket", back_populates="survey")
 
 if __name__ == "__main__":
     print("Creando tablas en la base de datos...")

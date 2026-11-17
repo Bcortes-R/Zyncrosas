@@ -1,36 +1,52 @@
-# app/services/assignment.py
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from app.models.models import AgentCategoryPriority, Ticket
+from app.models.models import User, AgentCategoryPriority, Ticket
 
-def asignar_ticket_automaticamente(db: Session, tenant_id: int, category_id: int) -> int:
+def asignar_ticket_automaticamente(db: Session, tenant_id: int, category_id: int):
     """
-    Evalúa la carga de los agentes y devuelve el ID del agente ideal para el ticket.
+    Algoritmo de asignación (Dispatch) inteligente:
+    1. Busca todos los agentes asignados a la categoría solicitada.
+    2. Cuenta cuántos tickets activos ('open' o 'En proceso') tiene cada uno.
+    3. Filtra a los agentes que ya superaron su límite máximo de tickets simultáneos.
+    4. Ordena a los agentes disponibles primero por 'prioridad' (1 es la mejor) y luego por su carga actual.
+    5. Retorna el ID del agente ideal o None si todos están saturados.
     """
-    # 1. Obtener los agentes de esta categoría ordenados por prioridad (1 es la mejor)
-    agentes_disponibles = db.query(AgentCategoryPriority).filter(
-        AgentCategoryPriority.category_id == category_id
-    ).order_by(AgentCategoryPriority.prioridad.asc()).all()
-
-    if not agentes_disponibles:
-        return None # No hay agentes configurados para esta categoría
-
-    # 2. Recorrer los agentes evaluando su carga actual
-    for agente_prioridad in agentes_disponibles:
-        agente_id = agente_prioridad.agent_id
-        limite_tickets = agente_prioridad.max_tickets_simultaneos
+    
+    # 1. Obtenemos a todos los agentes que atienden esta categoría en este Tenant
+    agentes_habilitados = db.query(AgentCategoryPriority).join(User).filter(
+        AgentCategoryPriority.category_id == category_id,
+        User.tenant_id == tenant_id,
+        User.role == 'agent'
+    ).all()
+    
+    if not agentes_habilitados:
+        return None # No hay agentes para esta categoría
+    
+    candidatos = []
+    
+    # 2. Evaluamos la carga de trabajo de cada agente
+    for vinculacion in agentes_habilitados:
+        agente_id = vinculacion.agent_id
         
-        # 3. Contar cuántos tickets "abiertos" o "en progreso" tiene este agente
-        tickets_activos = db.query(Ticket).filter(
-            Ticket.tenant_id == tenant_id,
+        # Contamos cuántos tickets activos tiene este agente
+        carga_actual = db.query(func.count(Ticket.id)).filter(
             Ticket.assigned_agent_id == agente_id,
-            Ticket.status.in_(["open", "in_progress"])
-        ).count()
+            Ticket.status.in_(['open', 'En proceso'])
+        ).scalar()
         
-        # 4. Si el agente aún tiene espacio, ¡es el elegido!
-        if tickets_activos < limite_tickets:
-            return agente_id
+        # 3. Verificamos si tiene espacio para recibir más tickets
+        if carga_actual < vinculacion.max_tickets_simultaneos:
+            candidatos.append({
+                "agent_id": agente_id,
+                "prioridad": vinculacion.prioridad,
+                "carga": carga_actual
+            })
             
-    # 5. Fallback: Si TODOS los agentes están al máximo de su capacidad,
-    # se lo asignamos al agente principal (prioridad 1) para que no se quede en el limbo.
-    return agentes_disponibles[0].agent_id
+    if not candidatos:
+        return None # Todos los agentes están a tope de capacidad
+    
+    # 4. Elegimos al ganador: Menor número de prioridad primero, y en caso de empate, el que tenga menos carga
+    candidatos_ordenados = sorted(candidatos, key=lambda x: (x["prioridad"], x["carga"]))
+    
+    # 5. Retornamos el ID del agente ideal
+    return candidatos_ordenados[0]["agent_id"]
