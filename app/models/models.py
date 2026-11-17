@@ -20,6 +20,7 @@ class Tenant(Base):
     tickets = relationship("Ticket", back_populates="tenant")
     categories = relationship("Category", back_populates="tenant")
     bot_menus = relationship("BotMenu", back_populates="tenant")
+    primary_color = Column(String(20), default="#f97316")
 
 class User(Base):
     __tablename__ = 'users'
@@ -33,6 +34,7 @@ class User(Base):
     tenant = relationship("Tenant", back_populates="users")
     agent_priorities = relationship("AgentCategoryPriority", back_populates="agent")
     assigned_tickets = relationship("Ticket", back_populates="assigned_agent")
+    is_active = Column(Boolean, default=True)
 
 class Category(Base):
     __tablename__ = 'categories'
@@ -71,6 +73,9 @@ class Ticket(Base):
     category = relationship("Category", back_populates="tickets")
     assigned_agent = relationship("User", back_populates="assigned_tickets")
     survey = relationship("Survey", back_populates="ticket", uselist=False)
+    location = Column(String(150), default="No especificada")
+    started_at = Column(DateTime, nullable=True)
+    resolved_at = Column(DateTime, nullable=True)
 
 # --- NUEVAS TABLAS PARA EL SAAS MULTI-TENANT ---
 

@@ -98,6 +98,7 @@ function Dashboard({ data, reloadData }) {
             <div className="bg-slate-50 border-b border-slate-100 p-6 flex justify-between"><h3 className="font-bold">Detalles #{modalData.id}</h3><button onClick={() => setModalData(null)}>×</button></div>
             <div className="p-6 space-y-4 text-sm">
               <div><strong className="block text-xs text-slate-400">Remitente</strong><span>{modalData.contact_phone}</span></div>
+              {modalData.location && <div><strong className="block text-xs text-slate-400">Ubicación</strong><span>{modalData.location}</span></div>}
               <div><strong className="block text-xs text-slate-400">Descripción / Ubicación</strong><span>{modalData.description}</span></div>
             </div>
           </div>
@@ -107,8 +108,9 @@ function Dashboard({ data, reloadData }) {
   );
 }
 
-// --- 2. MODULO GESTOR DE USUARIOS (ACTUALIZADO CON LISTA) ---
+// --- 2. MODULO GESTOR DE USUARIOS (CON EDICIÓN, ESPECIALIDADES Y SUSPENSIÓN) ---
 function UsuariosManager({ data, reloadData }) {
+  const [editingId, setEditingId] = useState(null);
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -118,7 +120,7 @@ function UsuariosManager({ data, reloadData }) {
     if (asignaciones.find(a => a.category_id === catId)) {
       setAsignaciones(asignaciones.filter(a => a.category_id !== catId));
     } else {
-      setAsignaciones([...asignaciones, { category_id: catId, prioridad: 2, max_tickets: 5 }]);
+      setAsignaciones([...asignaciones, { category_id: catId, prioridad: 1, max_tickets: 5 }]);
     }
   };
 
@@ -126,19 +128,45 @@ function UsuariosManager({ data, reloadData }) {
     setAsignaciones(asignaciones.map(a => a.category_id === catId ? { ...a, prioridad: parseInt(prio) } : a));
   };
 
-  const crearAgente = async () => {
-    if (!nombre || !email || !password || asignaciones.length === 0) return alert("Llena los campos y asigna al menos 1 categoría.");
-    const payload = { name: nombre, email, password, tenant_id: 1, categories: asignaciones };
+  const cargarParaEditar = (agente) => {
+    setEditingId(agente.id);
+    setNombre(agente.name);
+    setEmail(agente.email);
+    setPassword('');
+    setAsignaciones(agente.categories || []);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-    const res = await fetch(`${apiUrl}/api/admin/agents`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  const cancelarEdicion = () => {
+    setEditingId(null);
+    setNombre('');
+    setEmail('');
+    setPassword('');
+    setAsignaciones([]);
+  };
+
+  const guardarAgente = async () => {
+    if (!nombre || !email || (!editingId && !password) || asignaciones.length === 0) {
+      return alert("Llena los campos y asigna al menos 1 categoría.");
+    }
+    const payload = { name: nombre, email, password, tenant_id: 1, categories: asignaciones };
+    const url = editingId ? `${apiUrl}/api/admin/agents/${editingId}` : `${apiUrl}/api/admin/agents`;
+    const method = editingId ? 'PUT' : 'POST';
+
+    const res = await fetch(url, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
     });
 
     if (res.ok) {
-      alert("Agente creado exitosamente en el sistema de asignación");
-      setNombre(''); setEmail(''); setPassword(''); setAsignaciones([]);
+      alert(editingId ? "Agente actualizado exitosamente" : "Agente creado exitosamente en el sistema de asignación");
+      cancelarEdicion();
       reloadData();
-    } else { alert("Error al crear agente"); }
+    } else { alert("Error al guardar agente"); }
+  };
+
+  const cambiarEstadoAgente = async (id) => {
+    await fetch(`${apiUrl}/api/admin/agents/${id}/toggle`, { method: 'PUT' });
+    reloadData();
   };
 
   const eliminarAgente = async (id) => {
@@ -147,11 +175,22 @@ function UsuariosManager({ data, reloadData }) {
     reloadData();
   };
 
+  const getNombreCategoria = (catId) => data.categorias?.find(c => c.id === catId)?.name || 'Categoría';
+
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 max-w-5xl mx-auto">
-      <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-4">
-        <UserPlus className="text-orange-500" size={28} />
-        <h2 className="text-2xl font-bold text-slate-800">Alta de Agentes y Reglas de Asignación</h2>
+      <div className="flex justify-between items-center mb-8 border-b border-slate-100 pb-4">
+        <div className="flex items-center gap-3">
+          <UserPlus className="text-orange-500" size={28} />
+          <h2 className="text-2xl font-bold text-slate-800">
+            {editingId ? `Editando Técnico: ${nombre}` : 'Alta de Agentes y Reglas de Asignación'}
+          </h2>
+        </div>
+        {editingId && (
+          <button onClick={cancelarEdicion} className="text-sm font-medium text-slate-500 hover:text-slate-800 underline">
+            Cancelar edición
+          </button>
+        )}
       </div>
 
       <div className="flex gap-8 mb-12">
@@ -159,7 +198,7 @@ function UsuariosManager({ data, reloadData }) {
           <h3 className="font-semibold text-slate-700">Datos del Técnico</h3>
           <input type="text" placeholder="Nombre completo" value={nombre} onChange={e=>setNombre(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
           <input type="email" placeholder="Correo electrónico" value={email} onChange={e=>setEmail(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
-          <input type="password" placeholder="Contraseña temporal" value={password} onChange={e=>setPassword(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
+          <input type="password" placeholder={editingId ? "Nueva contraseña (opcional)" : "Contraseña temporal"} value={password} onChange={e=>setPassword(e.target.value)} className="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-orange-500" />
         </div>
 
         <div className="flex-1 bg-slate-50 p-6 rounded-xl border border-slate-100">
@@ -186,23 +225,51 @@ function UsuariosManager({ data, reloadData }) {
               )
             })}
           </div>
-          <button onClick={crearAgente} className="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-3 rounded-lg shadow-sm">Guardar y Habilitar Técnico</button>
+          <button onClick={guardarAgente} className="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-3 rounded-lg shadow-sm">
+            {editingId ? 'Guardar Cambios del Técnico' : 'Guardar y Habilitar Técnico'}
+          </button>
         </div>
       </div>
 
-      {/* NUEVA SECCIÓN: LISTA DE TÉCNICOS */}
+      {/* SECCIÓN: LISTA DE TÉCNICOS CON ESPECIALIDADES, EDICIÓN Y SUSPENSIÓN */}
       <div className="border-t border-slate-100 pt-8">
         <h3 className="text-lg font-bold text-slate-800 mb-4">Técnicos Registrados</h3>
         <div className="grid grid-cols-2 gap-4">
           {data.agentes?.map(ag => (
-            <div key={ag.id} className="flex justify-between items-center p-4 bg-slate-50 border border-slate-200 rounded-xl">
-              <div>
-                <span className="font-bold text-slate-700 block">{ag.name}</span>
-                <span className="text-xs text-slate-500">{ag.email}</span>
+            <div key={ag.id} className={`p-4 border rounded-xl transition-all ${ag.is_active !== false ? 'bg-slate-50 border-slate-200' : 'bg-slate-100 border-slate-200 opacity-60'}`}>
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-700">{ag.name}</span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ag.is_active !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                      {ag.is_active !== false ? 'Activo' : 'Suspendido'}
+                    </span>
+                  </div>
+                  <span className="text-xs text-slate-500">{ag.email}</span>
+                </div>
               </div>
-              <button onClick={() => eliminarAgente(ag.id)} className="px-3 py-1.5 bg-white border border-red-200 text-red-500 hover:bg-red-50 rounded-lg text-sm font-medium transition-colors">
-                Eliminar
-              </button>
+
+              <div className="flex flex-wrap gap-1.5 mb-4">
+                {ag.categories?.length > 0 ? ag.categories.map(c => (
+                  <span key={c.category_id} className="text-xs bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded-md font-medium">
+                    {getNombreCategoria(c.category_id)} <strong className="text-orange-500">N{c.prioridad}</strong>
+                  </span>
+                )) : (
+                  <span className="text-xs text-slate-400 italic">Sin categorías asignadas</span>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <button onClick={() => cargarParaEditar(ag)} className="flex-1 px-3 py-1.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg text-xs font-medium transition-colors">
+                  Editar
+                </button>
+                <button onClick={() => cambiarEstadoAgente(ag.id)} className={`flex-1 px-3 py-1.5 border rounded-lg text-xs font-medium transition-colors ${ag.is_active !== false ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'}`}>
+                  {ag.is_active !== false ? 'Suspender' : 'Habilitar'}
+                </button>
+                <button onClick={() => eliminarAgente(ag.id)} className="px-3 py-1.5 bg-white border border-red-200 text-red-500 hover:bg-red-50 rounded-lg text-xs font-medium transition-colors">
+                  Eliminar
+                </button>
+              </div>
             </div>
           ))}
           {data.agentes?.length === 0 && <p className="text-sm text-slate-500 col-span-2">No hay técnicos registrados en el sistema.</p>}
