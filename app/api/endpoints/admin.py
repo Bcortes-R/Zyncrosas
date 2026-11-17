@@ -5,7 +5,7 @@ from typing import List, Optional
 from collections import Counter
 
 from app.core.database import get_db
-from app.models.models import Category, AgentCategoryPriority, Ticket, User, Survey
+from app.models.models import Category, AgentCategoryPriority, Ticket, User, Survey, Tenant
 
 router = APIRouter()
 
@@ -23,14 +23,82 @@ class AgentCreate(BaseModel):
     name: str
     email: str
     password: str
+    role: Optional[str] = "agent"
     tenant_id: int = 1
-    categories: List[CategoryPrioritySchema]
+    categories: List[CategoryPrioritySchema] = []
 
 class AgentUpdate(BaseModel):
     name: str
     email: str
     password: Optional[str] = None
-    categories: List[CategoryPrioritySchema]
+    role: Optional[str] = "agent"
+    categories: List[CategoryPrioritySchema] = []
+
+class LoginSchema(BaseModel):
+    email: str
+    password: str
+
+class BrandingUpdateSchema(BaseModel):
+    name: str
+    primary_color: str
+
+
+# --- 1.5 RUTA DE AUTENTICACIÓN POR ROLES (NUEVO FASE C) ---
+@router.post("/login")
+def login_user(cred: LoginSchema, db: Session = Depends(get_db)):
+    # Asegurar que exista al menos un Administrador principal para no bloquear el acceso inicial
+    admin_existe = db.query(User).filter(User.role == "admin").first()
+    if not admin_existe:
+        admin_inicial = User(
+            name="Mario Salamanca (Admin)",
+            email="admin@lcb.edu.co",
+            hashed_password="admin123",
+            role="admin",
+            tenant_id=1,
+            is_active=True
+        )
+        db.add(admin_inicial)
+        db.commit()
+
+    usuario = db.query(User).filter(User.email == cred.email.strip()).first()
+    if not usuario or usuario.hashed_password != cred.password:
+        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")
+
+    return {
+        "id": usuario.id,
+        "name": usuario.name,
+        "email": usuario.email,
+        "role": usuario.role,
+        "tenant_id": usuario.tenant_id,
+        "is_active": getattr(usuario, "is_active", True)
+    }
+
+
+# --- 1.6 RUTA DE PERSONALIZACIÓN DE MARCA Y COLORES (NUEVO FASE C) ---
+@router.put("/branding")
+def update_tenant_branding(branding_in: BrandingUpdateSchema, db: Session = Depends(get_db)):
+    tenant = db.query(Tenant).filter(Tenant.id == 1).first()
+    if not tenant:
+        tenant = Tenant(
+            id=1,
+            name=branding_in.name,
+            subdomain="lcb",
+            primary_color=branding_in.primary_color
+        )
+        db.add(tenant)
+    else:
+        tenant.name = branding_in.name
+        if hasattr(tenant, "primary_color"):
+            tenant.primary_color = branding_in.primary_color
+
+    db.commit()
+    return {
+        "mensaje": "Personalización actualizada en tiempo real",
+        "tenant": {
+            "name": tenant.name,
+            "primary_color": getattr(tenant, "primary_color", "#f97316")
+        }
+    }
 
 
 # --- 2. RUTAS DE CATEGORÍAS ---
@@ -50,7 +118,7 @@ def delete_category(cat_id: int, db: Session = Depends(get_db)):
         db.delete(categoria)
         db.commit()
         return {"mensaje": "Categoría eliminada exitosamente"}
-    except Exception as e:
+    except Exception:
         db.rollback()
         raise HTTPException(status_code=400, detail="No se puede borrar una categoría que ya tiene tickets o agentes asignados.")
 
@@ -61,11 +129,12 @@ def create_agent(agent_in: AgentCreate, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == agent_in.email).first():
         raise HTTPException(status_code=400, detail="El correo ya está registrado")
         
+    rol_usuario = agent_in.role if agent_in.role in ["agent", "admin"] else "agent"
     nuevo_agente = User(
         name=agent_in.name,
         email=agent_in.email,
         hashed_password=agent_in.password,
-        role="agent",
+        role=rol_usuario,
         tenant_id=agent_in.tenant_id,
         is_active=True
     )
@@ -83,16 +152,18 @@ def create_agent(agent_in: AgentCreate, db: Session = Depends(get_db)):
         db.add(vinculacion)
     
     db.commit()
-    return {"mensaje": "Agente creado exitosamente con sus reglas de prioridad.", "id": nuevo_agente.id}
+    return {"mensaje": "Usuario creado exitosamente con sus reglas de prioridad.", "id": nuevo_agente.id}
 
 @router.put("/agents/{agent_id}")
 def update_agent(agent_id: int, agent_in: AgentUpdate, db: Session = Depends(get_db)):
-    agente = db.query(User).filter(User.id == agent_id, User.role == "agent").first()
+    agente = db.query(User).filter(User.id == agent_id).first()
     if not agente:
-        raise HTTPException(status_code=404, detail="Agente no encontrado")
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
     agente.name = agent_in.name
     agente.email = agent_in.email
+    if agent_in.role in ["agent", "admin"]:
+        agente.role = agent_in.role
     if agent_in.password and agent_in.password.strip():
         agente.hashed_password = agent_in.password.strip()
 
@@ -107,11 +178,11 @@ def update_agent(agent_id: int, agent_in: AgentUpdate, db: Session = Depends(get
         db.add(vinculacion)
 
     db.commit()
-    return {"mensaje": "Agente y reglas de prioridad actualizados correctamente"}
+    return {"mensaje": "Usuario y reglas de prioridad actualizados correctamente"}
 
 @router.put("/agents/{agent_id}/toggle")
 def toggle_agent_status(agent_id: int, db: Session = Depends(get_db)):
-    agente = db.query(User).filter(User.id == agent_id, User.role == "agent").first()
+    agente = db.query(User).filter(User.id == agent_id).first()
     if not agente:
         raise HTTPException(status_code=404, detail="Agente no encontrado")
     
@@ -122,7 +193,7 @@ def toggle_agent_status(agent_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/agents/{agent_id}")
 def delete_agent(agent_id: int, db: Session = Depends(get_db)):
-    agente = db.query(User).filter(User.id == agent_id, User.role == "agent").first()
+    agente = db.query(User).filter(User.id == agent_id).first()
     if not agente:
         raise HTTPException(status_code=404, detail="Agente no encontrado")
     
@@ -132,26 +203,33 @@ def delete_agent(agent_id: int, db: Session = Depends(get_db)):
     return {"mensaje": "Técnico y sus reglas de Dispatch eliminados exitosamente"}
 
 
-# --- 4. RUTA DEL DASHBOARD, HISTORIAL SLA Y ANALÍTICA BI ---
+# --- 4. RUTA DEL DASHBOARD, HISTORIAL SLA, ANALÍTICA BI Y MARCA ---
 @router.get("/dashboard")
 def get_admin_dashboard(db: Session = Depends(get_db)):
     tenant_id_actual = 1 
+    
+    tenant_obj = db.query(Tenant).filter(Tenant.id == tenant_id_actual).first()
+    tenant_info = {
+        "id": tenant_id_actual,
+        "name": tenant_obj.name if tenant_obj else "Liceo de Colombia",
+        "primary_color": getattr(tenant_obj, "primary_color", "#f97316") or "#f97316" if tenant_obj else "#f97316"
+    }
     
     todos_tickets = db.query(Ticket).filter(Ticket.tenant_id == tenant_id_actual).order_by(Ticket.id.desc()).all()
     tickets_activos = [t for t in todos_tickets if t.status in ["open", "En proceso", "En espera"]]
     tickets_cerrados = [t for t in todos_tickets if t.status == "Solucionado"]
     
     categorias = db.query(Category).filter(Category.tenant_id == tenant_id_actual).all()
-    agentes = db.query(User).filter(User.tenant_id == tenant_id_actual, User.role == "agent").all()
+    usuarios = db.query(User).filter(User.tenant_id == tenant_id_actual).all()
     reglas = db.query(AgentCategoryPriority).all()
     encuestas = db.query(Survey).all()
 
     mapa_encuestas = {s.ticket_id: s.rating for s in encuestas}
     mapa_categorias = {c.id: c.name for c in categorias}
     
-    # A. Armar lista de agentes con sus reglas
+    # A. Armar lista de agentes/usuarios con sus reglas
     agentes_completos = []
-    for a in agentes:
+    for a in usuarios:
         reglas_agente = [
             {
                 "category_id": r.category_id,
@@ -164,6 +242,7 @@ def get_admin_dashboard(db: Session = Depends(get_db)):
             "id": a.id,
             "name": a.name,
             "email": a.email,
+            "role": a.role,
             "is_active": getattr(a, "is_active", True) if getattr(a, "is_active", True) is not None else True,
             "categories": reglas_agente
         })
@@ -243,6 +322,7 @@ def get_admin_dashboard(db: Session = Depends(get_db)):
     promedio_sla_min = round(sum(tiempos_solucion_lista) / len(tiempos_solucion_lista), 1) if tiempos_solucion_lista else 0.0
 
     return {
+        "tenant": tenant_info,
         "tickets": [
             {
                 "id": t.id, 
