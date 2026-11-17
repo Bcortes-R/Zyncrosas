@@ -2,6 +2,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from app.core.database import engine, Base
 from app.api.endpoints import tenants, whatsapp, admin, tickets
 
@@ -18,17 +19,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 2. Conectamos los módulos del Backend
+# 2. Conectamos los módulos del Backend (Tienen prioridad)
 app.include_router(tenants.router, prefix="/api/tenants", tags=["Empresas"])
 app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["WhatsApp"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Administración"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["Gestión de Tickets"])
 
-# 3. Montamos el Frontend de React en la raíz del dominio
-# FastAPI buscará la carpeta "dist" que genera React al compilarse
+# 3. Manejo Inteligente del Frontend y React Router (SPA)
 frontend_path = os.path.join(os.getcwd(), "frontend", "dist")
+
 if os.path.isdir(frontend_path):
-    app.mount("/", StaticFiles(directory=frontend_path, html=True), name="frontend")
+    # A. Servimos la carpeta "assets" directamente (donde Vite guarda el CSS y JS)
+    assets_path = os.path.join(frontend_path, "assets")
+    if os.path.isdir(assets_path):
+        app.mount("/assets", StaticFiles(directory=assets_path), name="assets")
+
+    # B. Catch-all: Atrapa cualquier otra ruta (ej: /config, /agentes)
+    @app.get("/{catchall:path}")
+    def serve_react_app(catchall: str):
+        file_path = os.path.join(frontend_path, catchall)
+        
+        # Si piden un archivo estático real en la raíz (ej: favicon.ico, vite.svg)
+        if os.path.isfile(file_path):
+            return FileResponse(file_path)
+        
+        # Si piden una ruta de React (no es un archivo real), devolvemos index.html
+        index_path = os.path.join(frontend_path, "index.html")
+        if os.path.isfile(index_path):
+            return FileResponse(index_path)
+            
+        return {"error": "Frontend no encontrado. Compila React primero."}
 else:
     @app.get("/")
     def read_root():
