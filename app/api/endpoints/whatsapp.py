@@ -83,7 +83,7 @@ async def receive_message(
                 # LA CORRECCIÓN: Asignamos el colegio manualmente para el Webhook de Meta
                 tenant_id_real = 1 
 
-                # --- 1. MODO ENCUESTA (CSAT) ---
+                # --- 1. MODO ENCUESTA (CON DESBLOQUEO AUTOMÁTICO) ---
                 if estado_actual.startswith("ENCUESTA_TICKET_"):
                     ticket_id = int(estado_actual.split("_")[2])
                     
@@ -91,12 +91,13 @@ async def receive_message(
                         nueva_encuesta = Survey(ticket_id=ticket_id, rating=int(texto_recibido))
                         db.add(nueva_encuesta)
                         db.commit()
-                        enviar_mensaje_whatsapp(numero_usuario, "¡Gracias por tus comentarios! Nos ayuda a mejorar el servicio. 🦊", id_mensaje_entrante)
+                        enviar_mensaje_whatsapp(numero_usuario, "¡Gracias por tu calificación! Nos ayuda a mejorar. 🦊", id_mensaje_entrante)
                         sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
+                        return {"status": "success", "message": "Encuesta guardada"}
                     else:
-                        enviar_mensaje_whatsapp(numero_usuario, "Por favor, responde únicamente con un número del 1 al 5. ⭐️", id_mensaje_entrante)
-                    
-                    return {"status": "success", "message": "Encuesta guardada"}
+                        # Si no responde 1-5, asumimos que necesita un nuevo soporte y liberamos la sesión
+                        sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
+                        estado_actual = "MENU_PRINCIPAL"
 
                 # --- 2. MENU PRINCIPAL DINÁMICO ---
                 if estado_actual == "MENU_PRINCIPAL":
@@ -110,9 +111,8 @@ async def receive_message(
                         indice = int(texto_recibido) - 1
                         if 0 <= indice < len(categorias_db):
                             categoria_seleccionada = categorias_db[indice]
-                            # AQUÍ SE PIDE LA UBICACIÓN Y DESCRIPCIÓN COMO SUGERISTE
-                            respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n*Por favor, describe brevemente tu problema y ubicación (ej. Aula, Oficina).* 📝"
-                            sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{categoria_seleccionada.id}"
+                            respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n📍 *Paso 1/2:* Escribe el *Salón, Oficina o Área* donde te encuentras (ej. Salón 204, Rectoría, Primaria):"
+                            sesiones_whatsapp[numero_usuario] = f"ESPERANDO_UBICACION_{categoria_seleccionada.id}"
                             enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
                             return {"status": "success"}
                     
@@ -122,9 +122,24 @@ async def receive_message(
                         
                     enviar_mensaje_whatsapp(numero_usuario, texto_menu, id_mensaje_entrante)
 
+                # --- 2.5 CAPTURA DE UBICACIÓN PARA REPORTES ---
+                elif estado_actual.startswith("ESPERANDO_UBICACION_"):
+                    categoria_id = int(estado_actual.split("_")[2])
+                    ubicacion_limpia = mensaje_info.get("text", {}).get("body", "").strip()
+                    
+                    sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{categoria_id}|{ubicacion_limpia}"
+                    enviar_mensaje_whatsapp(
+                        numero_usuario, 
+                        f"📍 Ubicación registrada: *{ubicacion_limpia}*.\n\n📝 *Paso 2/2:* Ahora describe brevemente el problema o falla:", 
+                        id_mensaje_entrante
+                    )
+
                 # --- 3. CREACIÓN Y DISPATCH DE TICKET ---
                 elif estado_actual.startswith("ESPERANDO_TICKET_"):
-                    categoria_id = int(estado_actual.split("_")[2])
+                    datos_sesion = estado_actual.replace("ESPERANDO_TICKET_", "").split("|")
+                    categoria_id = int(datos_sesion[0])
+                    ubicacion_usuario = datos_sesion[1] if len(datos_sesion) > 1 else "General"
+
                     categoria_obj = db.query(Category).filter(Category.id == categoria_id).first()
                     titulo_ticket = categoria_obj.name if categoria_obj else "Soporte General"
 
@@ -135,27 +150,30 @@ async def receive_message(
                         category_id=categoria_id,
                         assigned_agent_id=agente_asignado,
                         title=titulo_ticket,
-                        description=texto_recibido, # Lo que el usuario escribió (ubicación y falla)
+                        description= f"[{ubicacion_usuario}] - {texto_recibido}",
                         contact_phone=numero_usuario,
                         status="open"
                     )
+                    # Si ya agregaste location a models.py, también se guardará en su columna propia
+                    if hasattr(nuevo_ticket, "location"):
+                        nuevo_ticket.location = ubicacion_usuario
+
                     db.add(nuevo_ticket)
                     db.commit()
                     db.refresh(nuevo_ticket)
                     
-                    mensaje_recepcion = f"✅ Hemos registrado tu reporte de *{titulo_ticket}* (Ticket #{nuevo_ticket.id}).\n\nEl ticket será gestionado en breve."
+                    mensaje_recepcion = f"✅ Reporte registrado en *{ubicacion_usuario}* para *{titulo_ticket}* (Ticket #{nuevo_ticket.id})."
                     enviar_mensaje_whatsapp(numero_usuario, mensaje_recepcion, id_mensaje_entrante)
 
                     if agente_asignado:
                         agente = db.query(User).filter(User.id == agente_asignado).first()
                         nombre_agente = agente.name if agente.name else agente.email.split('@')[0].capitalize()
-                        mensaje_asignacion = f"👤 Tu ticket ha sido asignado a nuestro agente *{nombre_agente}* y se encuentra en revisión."
-                        enviar_mensaje_whatsapp(numero_usuario, mensaje_asignacion, id_mensaje_entrante)
+                        enviar_mensaje_whatsapp(numero_usuario, f"👤 Asignado al agente *{nombre_agente}*.", id_mensaje_entrante)
                     else:
-                        enviar_mensaje_whatsapp(numero_usuario, "⏳ Todos nuestros agentes están ocupados. Tu ticket está en cola con prioridad.", id_mensaje_entrante)
+                        enviar_mensaje_whatsapp(numero_usuario, "⏳ Todos nuestros agentes están ocupados. Tu ticket está en cola prioritaria.", id_mensaje_entrante)
 
                     sesiones_whatsapp[numero_usuario] = "MENU_PRINCIPAL"
-
+                    
             return {"status": "success", "message": "Procesado"}
         
         elif "statuses" in value:
