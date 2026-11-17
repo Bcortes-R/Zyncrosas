@@ -82,11 +82,16 @@ def create_agent(agent_in: AgentCreate, db: Session = Depends(get_db)):
 
 
 # --- 4. RUTA DEL DASHBOARD ---
+# --- 4. RUTA DEL DASHBOARD ---
 @router.get("/dashboard")
 def get_admin_dashboard(db: Session = Depends(get_db)):
     tenant_id_actual = 1 
     
-    tickets_activos = db.query(Ticket).filter(Ticket.status.in_(["open", "En proceso", "En espera"])).all()
+    tickets_activos = db.query(Ticket).filter(
+        Ticket.tenant_id == tenant_id_actual,
+        Ticket.status.in_(["open", "En proceso", "En espera"])
+    ).all()
+    
     categorias = db.query(Category).filter(Category.tenant_id == tenant_id_actual).all()
     agentes = db.query(User).filter(User.tenant_id == tenant_id_actual, User.role == "agent").all()
     
