@@ -76,6 +76,8 @@ class Ticket(Base):
     location = Column(String(150), default="No especificada")
     started_at = Column(DateTime, nullable=True)
     resolved_at = Column(DateTime, nullable=True)
+    resolution_note = Column(Text, nullable=True)
+    agent_messages = Column(Text, nullable=True)
 
 # --- NUEVAS TABLAS PARA EL SAAS MULTI-TENANT ---
 

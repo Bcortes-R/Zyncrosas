@@ -15,6 +15,11 @@ class PriorityCreate(BaseModel):
 class TicketStatusUpdate(BaseModel):
     status: str # Puede ser: "En proceso", "En espera", "Solucionado"
     motivo_espera: Optional[str] = None
+    nota_solucion: Optional[str] = None
+
+class TicketMessageCreate(BaseModel):
+    message: str
+    sender_name: Optional[str] = "Soporte Técnico"
 
 class AgentCreate(BaseModel):
     name: str

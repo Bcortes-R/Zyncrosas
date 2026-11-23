@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Link, useLocation, Navigate } f
 import {
   LayoutDashboard, Users, Settings, Info, Save, CheckCircle2,
   Trash2, UserPlus, Clock, BarChart3, Star, MapPin, LogOut,
-  Lock, Palette, ShieldCheck, Filter
+  Lock, Palette, ShieldCheck, Filter, Send, MessageSquare
 } from 'lucide-react';
 
 const apiUrl = window.location.origin.includes('localhost') ? 'http://127.0.0.1:8000' : '';
@@ -109,35 +109,114 @@ function LoginScreen({ onLogin, tenant }) {
   );
 }
 
-// --- 1. DASHBOARD PRINCIPAL (TICKETS ACTIVOS CON FILTRO POR ROL) ---
+// --- 1. DASHBOARD PRINCIPAL (TICKETS ACTIVOS + NOTA DE CIERRE + MENSAJE UNIDIRECCIONAL) ---
 function Dashboard({ data, reloadData, currentUser, brandColor }) {
   const [localStatuses, setLocalStatuses] = useState({});
-  const [modalData, setModalData] = useState(null);
+  const [modalTicketId, setModalTicketId] = useState(null);
   const [filtroEstado, setFiltroEstado] = useState('todos');
   const [filtroAgenteAdmin, setFiltroAgenteAdmin] = useState('todos');
 
+  // Estados para mensaje unidireccional por WhatsApp
+  const [nuevoMensaje, setNuevoMensaje] = useState('');
+  const [enviandoMensaje, setEnviandoMensaje] = useState(false);
+  const [feedbackMensaje, setFeedbackMensaje] = useState('');
+
+  // Estados para modal de nota de cierre al marcar "Solucionado"
+  const [cierreModalTicket, setCierreModalTicket] = useState(null);
+  const [notaSolucion, setNotaSolucion] = useState('');
+  const [guardandoCierre, setGuardandoCierre] = useState(false);
+
   const isAdmin = currentUser?.role === 'admin';
+  const modalData = (data.tickets || []).find(t => t.id === modalTicketId) || null;
+
+  const formatearFecha = (iso) => {
+    if (!iso) return '';
+    const fecha = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+    return fecha.toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+  };
 
   const handleStatusSelect = (ticketId, newStatus) => setLocalStatuses(prev => ({ ...prev, [ticketId]: newStatus }));
+
+  const ejecutarCambioEstado = async (ticketId, payload) => {
+    try {
+      const res = await fetch(`${apiUrl}/api/tickets/${ticketId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setLocalStatuses(prev => { const next = { ...prev }; delete next[ticketId]; return next; });
+        reloadData();
+        return true;
+      }
+      alert("Error al guardar el cambio de estado");
+      return false;
+    } catch (e) {
+      alert("Error de conexión al guardar");
+      return false;
+    }
+  };
 
   const guardarCambio = async (ticket) => {
     const nuevoEstado = localStatuses[ticket.id];
     if (!nuevoEstado || nuevoEstado === ticket.status) return alert("No hay cambios para guardar");
+
+    if (nuevoEstado === 'Solucionado') {
+      setNotaSolucion('');
+      setCierreModalTicket(ticket);
+      return;
+    }
+
     let payload = { status: nuevoEstado };
     if (nuevoEstado === 'En espera') {
       const motivo = prompt("Ingrese el motivo de la pausa (El usuario lo recibirá por WhatsApp):");
       if (!motivo) return;
       payload.motivo_espera = motivo;
     }
+    await ejecutarCambioEstado(ticket.id, payload);
+  };
+
+  const confirmarSolucion = async () => {
+    if (!cierreModalTicket) return;
+    setGuardandoCierre(true);
+    const ok = await ejecutarCambioEstado(cierreModalTicket.id, {
+      status: 'Solucionado',
+      nota_solucion: notaSolucion.trim() || null
+    });
+    setGuardandoCierre(false);
+    if (ok) {
+      setCierreModalTicket(null);
+      setNotaSolucion('');
+    }
+  };
+
+  const enviarMensajeWhatsApp = async (e) => {
+    e.preventDefault();
+    if (!modalData || !nuevoMensaje.trim()) return;
+    setEnviandoMensaje(true);
+    setFeedbackMensaje('');
     try {
-      const res = await fetch(`${apiUrl}/api/tickets/${ticket.id}/status`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      const res = await fetch(`${apiUrl}/api/tickets/${modalData.id}/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: nuevoMensaje.trim(),
+          sender_name: currentUser?.name || 'Soporte Técnico'
+        })
       });
       if (res.ok) {
-        setLocalStatuses(prev => { const next = { ...prev }; delete next[ticket.id]; return next; });
+        setNuevoMensaje('');
+        setFeedbackMensaje('Mensaje enviado al WhatsApp del usuario.');
         reloadData();
+      } else {
+        const err = await res.json();
+        setFeedbackMensaje(err.detail || 'Error al enviar el mensaje.');
       }
-    } catch (e) { alert("Error al guardar"); }
+    } catch (err) {
+      setFeedbackMensaje('Error de conexión con el servidor.');
+    } finally {
+      setEnviandoMensaje(false);
+    }
   };
 
   const getOpcionesEstado = (estado) => {
@@ -150,7 +229,6 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
   const getCategoriaName = (id) => data.categorias?.find(c => c.id === id)?.name || 'Sin Categoría';
   const getAgenteName = (id) => data.agentes?.find(a => a.id === id)?.name || '⏳ Pendiente (Dispatcher)';
 
-  // Filtrado automático: el Agente solo ve sus tickets; el Admin ve todos y puede filtrarlos
   const ticketsBase = (data.tickets || []).filter(t => {
     if (!isAdmin) return String(t.assigned_agent_id) === String(currentUser.id);
     if (filtroAgenteAdmin !== 'todos' && String(t.assigned_agent_id) !== String(filtroAgenteAdmin)) return false;
@@ -168,7 +246,6 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
 
   return (
     <div className="space-y-6">
-      {/* Tarjetas de Resumen Rápido Operativo */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
           <span className="text-xs font-bold uppercase text-slate-400">Total En Bandeja</span>
@@ -195,7 +272,7 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
               {isAdmin ? 'Monitor Global de Operaciones' : `Mis Tickets Asignados (${currentUser.name})`}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isAdmin ? 'Supervisión y auditoría en tiempo real de todos los técnicos.' : 'Gestiona el estado de tus casos asignados para notificar al usuario por WhatsApp.'}
+              {isAdmin ? 'Supervisión y auditoría en tiempo real de todos los técnicos.' : 'Gestiona el estado de tus casos y envía mensajes o credenciales por WhatsApp.'}
             </p>
           </div>
 
@@ -233,7 +310,7 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
                 <th className="p-4 font-semibold w-56">Categoría / Ubicación</th>
                 <th className="p-4 font-semibold w-48">Agente Asignado</th>
                 <th className="p-4 font-semibold w-48">Estado</th>
-                <th className="p-4 font-semibold w-28 text-center">Detalles</th>
+                <th className="p-4 font-semibold w-36 text-center">Detalles / Msg</th>
                 <th className="p-4 font-semibold w-28 text-center">Guardar</th>
               </tr>
             </thead>
@@ -241,6 +318,7 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
               {ticketsVisibles.map(ticket => {
                 const isSolucionado = ticket.status === 'Solucionado';
                 const currentVal = localStatuses[ticket.id] || ticket.status;
+                const cantMensajes = ticket.agent_messages?.length || 0;
                 return (
                   <tr key={ticket.id} className={isSolucionado ? 'bg-slate-50/50 opacity-75' : 'hover:bg-slate-50/50'}>
                     <td className="p-4 text-sm font-bold text-slate-900">#{ticket.id}</td>
@@ -250,7 +328,7 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
                         <MapPin size={12} style={{ color: brandColor }} /> {ticket.location || 'General'}
                       </span>
                     </td>
-                    <td className="p-4 text-sm text-slate-600">{ticket.assigned_agent_id ? getAgenteName(ticket.assigned_agent_id) : '⏳ Pendiente'}</td>
+                    <td className="p-4 text-sm text-slate-600">{ticket.assigned_agent_id ? getAgenteName(ticket.assigned_agent_id) : '⏳ En Cola'}</td>
                     <td className="p-4">
                       {isSolucionado ? (
                         <span className="flex items-center gap-1 text-sm font-semibold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg w-fit"><CheckCircle2 size={16}/> Cerrado</span>
@@ -261,7 +339,16 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
                       )}
                     </td>
                     <td className="p-4 text-center">
-                      <button onClick={() => setModalData(ticket)} className="text-slate-400 hover:text-slate-800 p-2"><Info size={20}/></button>
+                      <button
+                        onClick={() => { setModalTicketId(ticket.id); setFeedbackMensaje(''); setNuevoMensaje(''); }}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-lg transition-colors"
+                      >
+                        <MessageSquare size={15} style={{ color: brandColor }} />
+                        <span>Ver</span>
+                        {cantMensajes > 0 && (
+                          <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded-full">{cantMensajes}</span>
+                        )}
+                      </button>
                     </td>
                     <td className="p-4 text-center">
                       {!isSolucionado && (
@@ -285,18 +372,139 @@ function Dashboard({ data, reloadData, currentUser, brandColor }) {
           </table>
         </div>
 
-        {/* Modal */}
+        {/* Modal de Detalles + Envío de Mensaje Unidireccional por WhatsApp */}
         {modalData && (
-          <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden max-h-[90vh] flex flex-col">
               <div className="bg-slate-900 text-white p-6 flex justify-between items-center">
-                <h3 className="font-bold">Detalles del Ticket #{modalData.id}</h3>
-                <button onClick={() => setModalData(null)} className="text-slate-400 hover:text-white text-xl">×</button>
+                <div>
+                  <h3 className="font-bold text-lg">Ticket #{modalData.id} — {getCategoriaName(modalData.category_id)}</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">WhatsApp: {modalData.contact_phone} · Ubicación: {modalData.location || 'General'}</p>
+                </div>
+                <button onClick={() => setModalTicketId(null)} className="text-slate-400 hover:text-white text-2xl leading-none">×</button>
               </div>
-              <div className="p-6 space-y-4 text-sm">
-                <div><strong className="block text-xs text-slate-400">Remitente (WhatsApp)</strong><span className="font-semibold text-slate-800">{modalData.contact_phone}</span></div>
-                {modalData.location && <div><strong className="block text-xs text-slate-400">Ubicación / Salón</strong><span className="font-semibold text-slate-800">{modalData.location}</span></div>}
-                <div><strong className="block text-xs text-slate-400">Descripción del Reporte</strong><p className="p-3 bg-slate-50 rounded-lg border border-slate-100 mt-1">{modalData.description}</p></div>
+
+              <div className="p-6 space-y-5 text-sm overflow-y-auto">
+                <div>
+                  <strong className="block text-xs text-slate-400 uppercase mb-1">Descripción del Reporte</strong>
+                  <p className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-slate-700">{modalData.description}</p>
+                </div>
+
+                {/* Historial de Mensajes Enviados por el Equipo */}
+                {modalData.agent_messages?.length > 0 && (
+                  <div>
+                    <strong className="block text-xs text-slate-400 uppercase mb-2">Mensajes Enviados por WhatsApp</strong>
+                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                      {modalData.agent_messages.map((m, idx) => (
+                        <div key={idx} className="p-3 bg-emerald-50/70 border border-emerald-100 rounded-xl">
+                          <div className="flex justify-between items-center text-[11px] text-emerald-700 font-semibold mb-1">
+                            <span>{m.sender}</span>
+                            <span className="font-normal text-slate-400">{formatearFecha(m.sent_at)}</span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-wrap">{m.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Formulario de Mensaje Unidireccional */}
+                <form onSubmit={enviarMensajeWhatsApp} className="border-t border-slate-100 pt-4 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
+                      Enviar Mensaje / Credenciales al Usuario (WhatsApp)
+                    </label>
+                    <p className="text-[11px] text-slate-400 mb-2">
+                      Envío unidireccional directo al WhatsApp del solicitante sin cerrar aún el ticket.
+                    </p>
+                    <textarea
+                      rows="3"
+                      value={nuevoMensaje}
+                      onChange={e => setNuevoMensaje(e.target.value)}
+                      placeholder="Ej: Hola, ya restablecimos tu clave temporal de Office 365: Lcb2026*. Por favor prueba e infórmanos."
+                      className="w-full border border-slate-300 rounded-xl p-3 text-xs outline-none focus:border-slate-500 resize-none"
+                    />
+                  </div>
+
+                  {feedbackMensaje && (
+                    <p className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-3 py-2 rounded-lg">
+                      {feedbackMensaje}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setModalTicketId(null)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                    >
+                      Cerrar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={enviandoMensaje || !nuevoMensaje.trim()}
+                      style={{ backgroundColor: brandColor }}
+                      className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white rounded-xl shadow-sm hover:opacity-95 disabled:opacity-40 transition-all"
+                    >
+                      <Send size={14} />
+                      {enviandoMensaje ? 'Enviando...' : 'Enviar por WhatsApp'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Nota de Solución al Cerrar Ticket */}
+        {cierreModalTicket && (
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+              <div className="p-6 text-white flex justify-between items-center" style={{ backgroundColor: brandColor }}>
+                <div>
+                  <h3 className="font-bold text-lg">Solucionar Ticket #{cierreModalTicket.id}</h3>
+                  <p className="text-xs opacity-90">{getCategoriaName(cierreModalTicket.category_id)}</p>
+                </div>
+                <button onClick={() => setCierreModalTicket(null)} className="text-white/80 hover:text-white text-2xl leading-none">×</button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">
+                    Nota de Solución / Mensaje Final (Opcional)
+                  </label>
+                  <p className="text-xs text-slate-500 mb-2">
+                    Este texto se enviará al WhatsApp del usuario junto con la encuesta de satisfacción y quedará registrado en el historial y Excel.
+                  </p>
+                  <textarea
+                    rows="4"
+                    value={notaSolucion}
+                    onChange={e => setNotaSolucion(e.target.value)}
+                    placeholder="Ej: Se restableció la contraseña de Phidias y se verificó el acceso desde el aula 204."
+                    className="w-full border border-slate-300 rounded-xl p-3 text-sm outline-none focus:border-slate-500 resize-none"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCierreModalTicket(null)}
+                    disabled={guardandoCierre}
+                    className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmarSolucion}
+                    disabled={guardandoCierre}
+                    style={{ backgroundColor: brandColor }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white rounded-xl shadow-sm hover:opacity-95 disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={15} />
+                    {guardandoCierre ? 'Cerrando...' : 'Cerrar y Enviar por WhatsApp'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -345,7 +553,7 @@ function HistorialManager({ data, currentUser, brandColor }) {
             <h2 className="text-2xl font-bold text-slate-800">
               {isAdmin ? 'Historial Global y Auditoría SLA' : 'Mi Historial de Tickets Solucionados'}
             </h2>
-            <p className="text-xs text-slate-500">Trazabilidad de tiempos entre estados y calificación enviada por el usuario.</p>
+            <p className="text-xs text-slate-500">Trazabilidad de tiempos entre estados, nota de cierre y calificación enviada por el usuario.</p>
           </div>
         </div>
         {isAdmin && (
@@ -415,15 +623,15 @@ function HistorialManager({ data, currentUser, brandColor }) {
         </table>
       </div>
 
-      {/* Modal de Línea de Tiempo del Ticket */}
+      {/* Modal de Línea de Tiempo y Notas del Ticket */}
       {modalTicket && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden max-h-[90vh] flex flex-col">
             <div className="bg-slate-900 text-white p-6 flex justify-between items-center">
               <h3 className="font-bold text-lg">Trazabilidad del Ticket #{modalTicket.id}</h3>
               <button onClick={() => setModalTicket(null)} className="text-slate-400 hover:text-white text-xl">×</button>
             </div>
-            <div className="p-6 space-y-4 text-sm">
+            <div className="p-6 space-y-4 text-sm overflow-y-auto">
               <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div><strong className="block text-xs text-slate-400">Categoría</strong><span className="font-semibold text-slate-700">{getCategoriaName(modalTicket.category_id)}</span></div>
                 <div><strong className="block text-xs text-slate-400">Ubicación / Salón</strong><span className="font-semibold text-slate-700">{modalTicket.location}</span></div>
@@ -435,6 +643,28 @@ function HistorialManager({ data, currentUser, brandColor }) {
                 <strong className="block text-xs text-slate-400 uppercase mb-1">Reporte del Usuario</strong>
                 <p className="p-3 bg-slate-50 rounded-lg text-slate-700 border border-slate-100">{modalTicket.description}</p>
               </div>
+
+              {modalTicket.resolution_note && (
+                <div>
+                  <strong className="block text-xs text-emerald-600 uppercase mb-1">Nota de Solución / Cierre</strong>
+                  <p className="p-3 bg-emerald-50 rounded-lg text-slate-700 border border-emerald-100 whitespace-pre-wrap">{modalTicket.resolution_note}</p>
+                </div>
+              )}
+
+              {modalTicket.agent_messages?.length > 0 && (
+                <div>
+                  <strong className="block text-xs text-slate-400 uppercase mb-1">Mensajes Enviados en Atención</strong>
+                  <div className="space-y-1.5">
+                    {modalTicket.agent_messages.map((m, idx) => (
+                      <div key={idx} className="p-2.5 bg-slate-50 rounded-lg border border-slate-100 text-xs">
+                        <span className="font-semibold text-slate-700">{m.sender}</span>
+                        <span className="text-slate-400 ml-2">({formatearFecha(m.sent_at)})</span>
+                        <p className="text-slate-600 mt-1 whitespace-pre-wrap">{m.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="border-t border-slate-100 pt-4 space-y-2">
                 <strong className="block text-xs text-slate-400 uppercase mb-2">Línea de Tiempo entre Estados</strong>

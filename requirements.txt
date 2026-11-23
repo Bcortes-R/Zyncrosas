@@ -6,3 +6,4 @@ pydantic-settings
 requests
 psycopg
 psycopg-binary
+openpyxl
