@@ -111,7 +111,7 @@ async def receive_message(
                         indice = int(texto_recibido) - 1
                         if 0 <= indice < len(categorias_db):
                             categoria_seleccionada = categorias_db[indice]
-                            respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n📍 *Paso 1/2:* Escribe el *Salón, Oficina o Área* donde te encuentras (ej. Salón 204, Rectoría, Primaria):"
+                            respuesta = f"Has seleccionado *{categoria_seleccionada.name}*.\n\n📍Escribe el *Salón, Oficina o Área* donde te encuentras (ej. Salón 204, Rectoría, Primaria):"
                             sesiones_whatsapp[numero_usuario] = f"ESPERANDO_UBICACION_{categoria_seleccionada.id}"
                             enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
                             return {"status": "success"}
@@ -130,7 +130,7 @@ async def receive_message(
                     sesiones_whatsapp[numero_usuario] = f"ESPERANDO_TICKET_{categoria_id}|{ubicacion_limpia}"
                     enviar_mensaje_whatsapp(
                         numero_usuario, 
-                        f"📍 Ubicación registrada: *{ubicacion_limpia}*.\n\n📝 *Paso 2/2:* Ahora describe brevemente el problema o falla:", 
+                        f"📍 Ubicación registrada: *{ubicacion_limpia}*.\n\n📝 Ahora describe brevemente el problema o falla:", 
                         id_mensaje_entrante
                     )
 
