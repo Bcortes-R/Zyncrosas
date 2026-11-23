@@ -116,7 +116,7 @@ async def receive_message(
                             enviar_mensaje_whatsapp(numero_usuario, respuesta, id_mensaje_entrante)
                             return {"status": "success"}
                     
-                    texto_menu = "¡Hola! Soy *Zyncro HelpDesk* 🦊.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
+                    texto_menu = "¡Hola! Soy *Hope HelpDesk* 🆘👨‍💻.\n\n¿En qué te puedo ayudar hoy? Escribe el *número* de la opción deseada:\n\n"
                     for idx, cat in enumerate(categorias_db):
                         texto_menu += f"{idx + 1}️⃣ {cat.name}\n"
                         
