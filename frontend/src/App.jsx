@@ -606,7 +606,7 @@ function UsuariosManager({ data, reloadData, brandColor }) {
     if (asignaciones.find(a => a.category_id === catId)) {
       setAsignaciones(asignaciones.filter(a => a.category_id !== catId));
     } else {
-      setAsignaciones([...asignaciones, { category_id: catId, prioridad: 1, max_tickets: 5 }]);
+      setAsignaciones([...asignaciones, { category_id: catId, prioridad: 1, max_tickets: 2 }]);
     }
   };
 

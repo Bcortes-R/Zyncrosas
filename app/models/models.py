@@ -52,7 +52,7 @@ class AgentCategoryPriority(Base):
     agent_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
     category_id = Column(Integer, ForeignKey('categories.id'), nullable=False, index=True)
     prioridad = Column(Integer, nullable=False) # 1 (Alta), 2 (Media), 3 (Baja)
-    max_tickets_simultaneos = Column(Integer, default=5)
+    max_tickets_simultaneos = Column(Integer, default=2)
     
     agent = relationship("User", back_populates="agent_priorities")
     category = relationship("Category", back_populates="agent_priorities")

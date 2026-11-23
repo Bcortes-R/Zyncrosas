@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.models.models import Ticket
 from app.schemas.admin_schemas import TicketStatusUpdate
 from app.api.endpoints.whatsapp import enviar_mensaje_whatsapp, sesiones_whatsapp
+from app.services.assignment import asignar_tickets_en_cola
 
 router = APIRouter()
 
@@ -51,4 +52,12 @@ def update_ticket_status(ticket_id: int, update_data: TicketStatusUpdate, db: Se
         print(f"❌ Error interno enviando notificación de estado: {e}", flush=True)
         
     db.commit()
+
+    # Si el analista liberó cupo (Solucionado o En espera), asignamos automáticamente tickets en cola
+    if update_data.status in ["Solucionado", "En espera"]:
+        try:
+            asignar_tickets_en_cola(db, ticket.tenant_id)
+        except Exception as e:
+            print(f"❌ Error rescatando tickets en cola: {e}", flush=True)
+
     return {"mensaje": f"Estado del ticket actualizado a {update_data.status}"}

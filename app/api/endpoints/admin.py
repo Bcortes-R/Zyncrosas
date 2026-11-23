@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
 from collections import Counter
-
+from app.services.assignment import asignar_tickets_en_cola
 from app.core.database import get_db
 from app.models.models import Category, AgentCategoryPriority, Ticket, User, Survey, Tenant
 
@@ -17,7 +17,7 @@ class CategoryCreate(BaseModel):
 class CategoryPrioritySchema(BaseModel):
     category_id: int
     prioridad: int
-    max_tickets: int = 5
+    max_tickets: int = 2
 
 class AgentCreate(BaseModel):
     name: str
@@ -189,6 +189,11 @@ def toggle_agent_status(agent_id: int, db: Session = Depends(get_db)):
     estado_actual = getattr(agente, "is_active", True)
     agente.is_active = False if estado_actual else True
     db.commit()
+    if agente.is_active:
+        try:
+            asignar_tickets_en_cola(db, agente.tenant_id)
+        except Exception as e:
+            print(f"❌ Error rescatando cola al reactivar agente: {e}", flush=True)
     return {"mensaje": "Estado del agente actualizado", "is_active": agente.is_active}
 
 @router.delete("/agents/{agent_id}")
