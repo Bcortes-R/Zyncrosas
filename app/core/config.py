@@ -1,14 +1,18 @@
 # app/core/config.py
-import os
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Zyncro API"
-    BASE_DOMAIN: str = os.getenv("BASE_DOMAIN", "usezyncro.com")
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/zyncro_db")
+    BASE_DOMAIN: str = "usezyncro.com"
+    DATABASE_URL: str
+    DB_ECHO: bool = False
 
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
 
 settings = Settings()

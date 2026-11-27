@@ -1,2 +1,61 @@
+# Entornos virtuales y dependencias Python
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.eggs/
+build/
+dist/
+*.whl
+
+# Cache y compilados de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Variables de entorno y secretos (¡Nunca subir!)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Logs y bases de datos locales
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# IDEs, editores y herramientas locales
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.qodo/
+*.swp
+*.swo
+*~
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Frontend (por si hay carpeta node_modules o build dentro de frontend/)
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+frontend/.angular/
+frontend/.next/
+frontend/.vite/
+node_modules/
+
+# Docker (volúmenes o archivos locales generados)
+docker-data/
+postgres-data/.env
 __pycache__/

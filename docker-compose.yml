@@ -7,7 +7,7 @@ services:
       - "5432:5432"
     environment:
       POSTGRES_USER: zyncro_admin
-      POSTGRES_PASSWORD: Ruben1407****
+      POSTGRES_PASSWORD:
       POSTGRES_DB: zyncro_saas
     volumes:
       - /opt/usezyncro/db_data:/var/lib/postgresql/data
@@ -19,7 +19,7 @@ services:
     container_name: zyncro_api
     restart: unless-stopped
     environment:
-      - DATABASE_URL=postgresql://zyncro_admin:Ruben1407****@db:5432/zyncro_saas
+      - DATABASE_URL=postgresql://zyncro_admin: Contraseña@db:5432/zyncro_saas
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.zyncro-api.rule=Host(`lcb.usezyncro.com`)"
