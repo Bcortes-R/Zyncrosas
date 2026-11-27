@@ -1,10 +1,14 @@
 import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from app.core.database import engine, Base
-from app.api.endpoints import tenants, whatsapp, admin, tickets
+from fastapi.staticfiles import StaticFiles
+
+import app.models.models  # noqa: F401
+from app.api.endpoints import admin, tenants, tickets, whatsapp
+from app.core.config import settings
+from app.core.database import Base, engine
 
 Base.metadata.create_all(bind=engine)
 

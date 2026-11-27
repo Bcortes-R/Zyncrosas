@@ -3,10 +3,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "Zyncro API"
-    BASE_DOMAIN: str = "usezyncro.com"
+    PROJECT_NAME: str
+    BASE_DOMAIN: str
     DATABASE_URL: str
-    DB_ECHO: bool = False
+    WHATSAPP_TOKEN: str
+    WHATSAPP_PHONE_NUMBER_ID: str
+    WHATSAPP_VERIFY_TOKEN: str
+    DEFAULT_TENANT_ID: int = 1
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -15,4 +18,4 @@ class Settings(BaseSettings):
     )
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]
